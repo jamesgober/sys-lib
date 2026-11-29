@@ -26,6 +26,7 @@ mod topology;
 use std::{
     ffi::{CStr, c_char, c_void},
     mem::MaybeUninit,
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 #[cfg(feature = "guard")]
@@ -224,15 +225,31 @@ impl SendRight {
         SendRight(port)
     }
 
-    /// The host's name port.
-    fn host(what: &'static str) -> Result<SendRight> {
+    /// The host's name port, fetched once per process: each
+    /// `mach_host_self` is a trap and adds a user reference that would have
+    /// to be returned with another. The name is fetched again in a child
+    /// after `fork`, whose port names are its own. Two threads racing here
+    /// each add a reference to the same name, which this process keeps.
+    fn host(what: &'static str) -> Result<HostPort> {
+        static CACHED: AtomicU64 = AtomicU64::new(0);
+        let pid = std::process::id();
+        let cached = CACHED.load(Ordering::Relaxed);
+        if cached != 0 && (cached >> 32) as u32 == pid {
+            return Ok(HostPort(cached as u32));
+        }
         match ffi::mach_host_self() {
             0 => Err(kern_error(what, "mach_host_self", 0)),
-            // SAFETY: `mach_host_self` adds one user reference for the caller.
-            port => Ok(unsafe { SendRight::from_raw(port) }),
+            port => {
+                CACHED.store((u64::from(pid) << 32) | u64::from(port), Ordering::Relaxed);
+                Ok(HostPort(port))
+            }
         }
     }
 }
+
+/// The host's name port, held for the life of the process (never returned).
+#[derive(Clone, Copy)]
+struct HostPort(ffi::MachPort);
 
 impl Drop for SendRight {
     fn drop(&mut self) {

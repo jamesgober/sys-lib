@@ -42,6 +42,9 @@ guard is as strict on Windows as on Unix, and the release went through a
 - `mem::total()`, `mem::host_total()`, and `mem::limit()` read only what they
   return: no VM counters for a total, and on Linux no soft or swap limit files
   for the total. macOS and FreeBSD read the installed memory once.
+- macOS memory and CPU readings no longer fetch and return the host port on
+  every call, and `device::id` finds the platform device by path instead of
+  searching the registry.
 - The minimum Windows is 10 version 1511, or Server 2016.
 - Requires path-lib 1.3 (with the `guard` feature).
 
