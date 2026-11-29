@@ -214,11 +214,22 @@ fn own_pid() -> i32 {
 struct SendRight(ffi::MachPort);
 
 impl SendRight {
+    /// Takes a send right.
+    ///
+    /// # Safety
+    ///
+    /// This code holds one user reference to `port`, which nothing else
+    /// returns.
+    unsafe fn from_raw(port: ffi::MachPort) -> SendRight {
+        SendRight(port)
+    }
+
     /// The host's name port.
     fn host(what: &'static str) -> Result<SendRight> {
         match ffi::mach_host_self() {
             0 => Err(kern_error(what, "mach_host_self", 0)),
-            port => Ok(SendRight(port)),
+            // SAFETY: `mach_host_self` adds one user reference for the caller.
+            port => Ok(unsafe { SendRight::from_raw(port) }),
         }
     }
 }

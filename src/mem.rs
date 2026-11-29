@@ -137,33 +137,70 @@ pub(crate) struct MemWant {
     pub(crate) usage: bool,
     /// Swap, and on Windows the cache.
     pub(crate) swap: bool,
+    /// The machine's free and available memory. Without it a backend may
+    /// report the total alone, with nothing available.
+    pub(crate) free: bool,
+    /// The soft and swap parts of the limit (Linux reads one more file per
+    /// cgroup ancestor for them).
+    pub(crate) detail: bool,
 }
 
 impl MemWant {
+    /// The machine's total alone.
+    pub(crate) const HOST_TOTAL: MemWant = MemWant {
+        limit: false,
+        usage: false,
+        swap: false,
+        free: false,
+        detail: false,
+    };
+    /// The machine's total and free memory.
     pub(crate) const HOST: MemWant = MemWant {
         limit: false,
         usage: false,
         swap: false,
+        free: true,
+        detail: false,
     };
+    /// The total, inside the hard limit when there is one.
     pub(crate) const TOTAL: MemWant = MemWant {
         limit: true,
         usage: false,
         swap: false,
+        free: false,
+        detail: false,
     };
+    /// The limit with its soft and swap parts.
+    pub(crate) const LIMIT: MemWant = MemWant {
+        limit: true,
+        usage: false,
+        swap: false,
+        free: false,
+        detail: true,
+    };
+    /// Used and free memory, inside the limit when there is one.
     pub(crate) const USED: MemWant = MemWant {
         limit: true,
         usage: true,
         swap: false,
+        free: true,
+        detail: false,
     };
+    /// Swap alone.
     pub(crate) const SWAP: MemWant = MemWant {
         limit: false,
         usage: false,
         swap: true,
+        free: false,
+        detail: false,
     };
+    /// Everything.
     pub(crate) const ALL: MemWant = MemWant {
         limit: true,
         usage: true,
         swap: true,
+        free: true,
+        detail: true,
     };
     /// Everything, for the backend tests.
     #[cfg(test)]
@@ -331,7 +368,7 @@ pub fn snapshot() -> Result<Memory> {
 ///
 /// As [`total`].
 pub fn host_total() -> Result<Bytes> {
-    read(MemWant::HOST).map(|m| m.host_total)
+    read(MemWant::HOST_TOTAL).map(|m| m.host_total)
 }
 
 /// Memory available on the machine, ignoring any limit.
@@ -353,7 +390,7 @@ pub fn host_free() -> Result<Bytes> {
 ///
 /// As [`total`].
 pub fn limit() -> Result<Option<MemoryLimit>> {
-    read(MemWant::TOTAL).map(|m| m.limit)
+    read(MemWant::LIMIT).map(|m| m.limit)
 }
 
 /// Swap space. All zero when there is none (E-31). zram counts as swap; zswap

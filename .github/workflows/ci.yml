@@ -262,6 +262,38 @@ jobs:
           MIRIFLAGS: "-Zmiri-disable-isolation"
           PROPTEST_CASES: "16"
 
+  asan:
+    name: AddressSanitizer (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            leaks: "1"
+          # LeakSanitizer does not run on macOS.
+          - name: macOS
+            os: macos-latest
+            target: aarch64-apple-darwin
+            leaks: "0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: asan
+      # Every test, the FFI backends included, with each allocation and
+      # access checked (threat T12). Naming the target keeps build scripts
+      # out of the instrumented build.
+      - name: Tests under AddressSanitizer
+        run: cargo test --target ${{ matrix.target }} --all-features --lib --tests
+        env:
+          RUSTFLAGS: "-Zsanitizer=address"
+          ASAN_OPTIONS: "detect_leaks=${{ matrix.leaks }}:detect_stack_use_after_return=1"
+          PROPTEST_CASES: "32"
+
   # A DLL in the import table that a stripped-down Windows lacks stops the whole
   # program before `main`, so a real binary runs where the fewest DLLs exist.
   nanoserver:

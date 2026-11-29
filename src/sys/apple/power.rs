@@ -186,7 +186,9 @@ fn pack_from(description: Ref<'_>, keys: &Keys) -> Pack {
 #[cfg(target_os = "macos")]
 fn snapshot() -> Option<Cf> {
     // SAFETY: the call takes nothing; the result, if any, carries one reference.
-    Cf::new(unsafe { ffi::IOPSCopyPowerSourcesInfo() })
+    let raw = unsafe { ffi::IOPSCopyPowerSourcesInfo() };
+    // SAFETY: a Copy-rule result: null or one reference.
+    unsafe { Cf::new(raw) }
 }
 
 /// Every internal battery, or `None` when the system gives no snapshot.
@@ -195,13 +197,16 @@ fn packs(keys: &Keys) -> Option<Vec<Pack>> {
     let blob = snapshot()?;
     // SAFETY: `blob` is a live snapshot; the result, if any, carries one
     // reference (the Copy rule).
-    let list = Cf::new(unsafe { ffi::IOPSCopyPowerSourcesList(blob.raw()) })?;
+    let raw = unsafe { ffi::IOPSCopyPowerSourcesList(blob.raw()) };
+    // SAFETY: a Copy-rule result: null or one reference.
+    let list = unsafe { Cf::new(raw) }?;
     let mut out = Vec::new();
     for source in list.get().items(MAX_SOURCES) {
         // SAFETY: `blob` is a live snapshot and `source` an element of its list;
         // the dictionary is borrowed from `blob` (the Get rule).
         let description = unsafe { ffi::IOPSGetPowerSourceDescription(blob.raw(), source.raw()) };
-        if let Some(description) = blob.lent(description)
+        // SAFETY: a Get-rule result from `blob`, which keeps it alive.
+        if let Some(description) = unsafe { blob.lent(description) }
             && is_internal(description, keys)
         {
             out.push(pack_from(description, keys));
@@ -266,10 +271,9 @@ pub(crate) fn on_ac() -> Result<Option<bool>> {
     // SAFETY: `blob` is a live snapshot; the string is borrowed, not owned.
     let source = unsafe { ffi::IOPSGetProvidingPowerSourceType(blob.raw()) };
     let mut buf = [0u8; 32];
-    Ok(blob
-        .lent(source)
-        .and_then(|s| s.text(&mut buf))
-        .and_then(mains_from))
+    // SAFETY: a Get-rule result from `blob`, which keeps it alive.
+    let source = unsafe { blob.lent(source) };
+    Ok(source.and_then(|s| s.text(&mut buf)).and_then(mains_from))
 }
 
 /// iOS answers no public call.

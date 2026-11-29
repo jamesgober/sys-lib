@@ -440,12 +440,15 @@ mod iokit {
         if kr != ffi::KERN_SUCCESS {
             return Err(kern_error(WHAT, "IOServiceGetMatchingServices", kr));
         }
-        let Some(iterator) = Io::new(iterator) else {
+        // SAFETY: on success the call returned 0 or an iterator this code owns.
+        let Some(iterator) = (unsafe { Io::new(iterator) }) else {
             return Ok(());
         };
         for n in 0..=MAX_DRIVERS {
             // SAFETY: `iterator` is a live iterator this function owns.
-            let Some(driver) = Io::new(unsafe { ffi::IOIteratorNext(iterator.0) }) else {
+            let next = unsafe { ffi::IOIteratorNext(iterator.0) };
+            // SAFETY: the iterator returns 0 or an object this code now owns.
+            let Some(driver) = (unsafe { Io::new(next) }) else {
                 return Ok(());
             };
             if n == MAX_DRIVERS {

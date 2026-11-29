@@ -31,13 +31,27 @@ struct Pages {
 }
 
 pub(crate) fn memory(want: MemWant) -> Result<MemRaw> {
-    let total = super::sysctl_int(c"hw.physmem").map_err(|e| e.into_error(WHAT, c"hw.physmem"))?;
-    let pages = Pages {
-        free: counter(c"vm.stats.vm.v_free_count", WHAT)?,
-        inactive: counter(c"vm.stats.vm.v_inactive_count", WHAT)?,
+    let total = host_total()?;
+    let pages = if want.free {
+        Pages {
+            free: counter(c"vm.stats.vm.v_free_count", WHAT)?,
+            inactive: counter(c"vm.stats.vm.v_inactive_count", WHAT)?,
+        }
+    } else {
+        Pages::default()
     };
     let swap = if want.swap { Some(swap()?) } else { None };
     Ok(raw_from(total, pages, page_size() as u64, swap))
+}
+
+/// `hw.physmem`, read once: FreeBSD does not add memory to a running system.
+fn host_total() -> Result<u64> {
+    static TOTAL: OnceLock<u64> = OnceLock::new();
+    if let Some(&total) = TOTAL.get() {
+        return Ok(total);
+    }
+    let total = super::sysctl_int(c"hw.physmem").map_err(|e| e.into_error(WHAT, c"hw.physmem"))?;
+    Ok(*TOTAL.get_or_init(|| total))
 }
 
 /// The public raw reading from the page counters. Available is free plus

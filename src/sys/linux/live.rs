@@ -594,6 +594,12 @@ pub(crate) fn started_at() -> Result<SystemTime> {
     tree::process::started_at(&ROOT, clk_tck(), boot_time()?)
 }
 
+/// When process `pid` started, while it exists.
+#[cfg(feature = "guard")]
+pub(crate) fn process_started(pid: u32) -> Option<SystemTime> {
+    tree::process::started_at_pid(&ROOT, pid, clk_tck(), boot_time().ok()?).ok()
+}
+
 pub(crate) fn process_io() -> Result<ProcessIo> {
     tree::process::io(&ROOT)
 }

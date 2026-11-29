@@ -129,10 +129,11 @@ fn local_offset(what: &'static str) -> Result<(i32, Option<String>)> {
     // SAFETY: `now` is a readable `time_t` and `tm` a writable `struct tm`.
     let result = unsafe { ffi::localtime_r(&raw const now, tm.as_mut_ptr()) };
     if result.is_null() {
-        return Err(Error::Os {
+        // localtime_r does not promise errno: no code to report.
+        return Err(Error::Malformed {
             what,
-            call: "localtime_r",
-            code: super::last_errno(),
+            source: "localtime_r",
+            line: None,
         });
     }
     // SAFETY: zeroed is a valid `struct tm` (integers and a null pointer), and

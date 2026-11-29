@@ -1,0 +1,84 @@
+name: Fuzz round
+
+# One round of the long fuzz run (fuzz.yml, `rounds` input): every target for
+# `seconds`, starting from the corpus the previous round left in the cache.
+on:
+  workflow_call:
+    inputs:
+      seconds:
+        type: string
+        required: true
+      round:
+        type: string
+        required: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  fuzz:
+    name: Round ${{ inputs.round }} (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      # Eight at a time, so the long run leaves runners for other work.
+      max-parallel: 8
+      matrix:
+        target:
+          - os_release
+          - release
+          - version
+          - cpu_list
+          - cpuinfo
+          - cpu_name
+          - proc_status
+          - mountinfo
+          - cgroup
+          - pid_file
+          - instance_id
+          - bytes_display
+          - procfs
+          - smbios
+          - uevent
+          - resolv
+          - utmp
+          - windows_zones
+          - fingerprint
+          - pci_ids
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+          key: ${{ matrix.target }}
+      - name: Install cargo-fuzz
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - name: Restore the corpus
+        uses: actions/cache/restore@v4
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: corpus-${{ matrix.target }}-${{ github.run_id }}-${{ inputs.round }}
+          restore-keys: corpus-${{ matrix.target }}-
+      - name: Fuzz
+        run: |
+          mkdir -p "fuzz/corpus/${{ matrix.target }}"
+          echo "corpus: $(ls "fuzz/corpus/${{ matrix.target }}" | wc -l) inputs"
+          cargo fuzz run --target x86_64-unknown-linux-gnu ${{ matrix.target }} \
+            "fuzz/corpus/${{ matrix.target }}" tests/fixtures -- \
+            -max_total_time=${{ inputs.seconds }} -print_final_stats=1
+      - name: Save the corpus
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: corpus-${{ matrix.target }}-${{ github.run_id }}-${{ inputs.round }}
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: crash-round${{ inputs.round }}-${{ matrix.target }}
+          path: fuzz/artifacts/
+          retention-days: 30

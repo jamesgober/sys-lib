@@ -94,10 +94,10 @@ pub enum Error {
     },
     /// The process guard found another copy holding the lock.
     AlreadyRunning {
-        /// The other copy's process id from its pid file, when readable. A
-        /// hint, not proof: the file can still hold an earlier run's pid
-        /// for a moment after a copy starts, and that pid may since belong
-        /// to another program. Check it before stopping it.
+        /// The other copy's process id from its pid file, when that names a
+        /// running process that started before the file was written. A hint,
+        /// not proof (a program that forks after the guard leaves its
+        /// parent's pid behind): check it before stopping it.
         pid: Option<u32>,
         /// The lock file.
         lock_file: PathBuf,

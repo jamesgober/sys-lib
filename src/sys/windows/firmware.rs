@@ -62,6 +62,10 @@ impl Table {
                 table.len = needed;
                 return Ok(table);
             }
+            if needed == 0 {
+                // Read now: dropping `table` frees memory, which may set it.
+                return Err(last_error());
+            }
             size = needed;
         }
         Err(ffi::ERROR_INSUFFICIENT_BUFFER as i32)
@@ -102,8 +106,14 @@ fn parsed() -> core::result::Result<&'static Parsed, i32> {
         .get_or_init(|| {
             let table = Table::read()?;
             let structures = structures_of(table.raw());
+            let mut facts = smbios::facts(structures);
+            // The asset tag can identify the machine: only a cloud's fixed
+            // tag, which the detection needs, is kept.
+            facts.asset_tag = facts
+                .asset_tag
+                .filter(|tag| crate::virt::CLOUD_ASSET_TAGS.contains(&tag.as_str()));
             Ok(Parsed {
-                facts: smbios::facts(structures),
+                facts,
                 modules: smbios::memory_devices(structures),
             })
         })

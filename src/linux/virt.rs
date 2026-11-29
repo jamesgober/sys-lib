@@ -223,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn test_virt_t14_environment_is_weak_evidence() {
+    fn test_attack_t14_environment_is_weak_evidence() {
         // E-87: the variable alone says Kubernetes, weakly.
         let env = Env {
             kubernetes_host: true,

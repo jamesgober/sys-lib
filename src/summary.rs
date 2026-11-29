@@ -224,8 +224,8 @@ mod tests {
     }
 
     #[test]
-    fn test_summary_t13_no_identifying_values() {
-        // T13: the host name and the user name stay out.
+    fn test_attack_t13_summary_has_no_identifying_values() {
+        // T13: the host name, the user name, and every MAC address stay out.
         let s = summary();
         let (mut kv, mut j) = (String::new(), String::new());
         s.write_kv(&mut kv).unwrap();
@@ -237,6 +237,12 @@ mod tests {
         }
         if let Ok(u) = crate::process::user() {
             secrets.push(u.name);
+        }
+        for interface in crate::net::interfaces().unwrap_or_default() {
+            if let Some(mac) = interface.mac {
+                secrets.push(mac.to_string());
+                secrets.push(mac.to_string().to_uppercase().replace(':', "-"));
+            }
         }
         for secret in secrets.iter().filter(|s| s.len() >= 4) {
             // A machine named after its OS or CPU would match by accident.

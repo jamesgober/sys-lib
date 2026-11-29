@@ -6,7 +6,7 @@ use std::{
     mem::{offset_of, size_of},
     os::windows::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
-    sync::OnceLock,
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
@@ -155,12 +155,13 @@ pub(crate) fn disks(options: &ListOptions) -> Result<Vec<Disk>> {
     let mut roots = Vec::new();
     let mut letters = 0u32;
     let volumes = volume_roots(options, &mut roots, &mut letters)?;
-    let drives = drive_roots(options, &mut roots, letters)?;
-    if !volumes && !drives {
+    if let Err(code) = drive_roots(options, &mut roots, letters)?
+        && !volumes
+    {
         return Err(Error::Os {
             what: "disk list",
             call: "GetLogicalDriveStringsW",
-            code: last_error(),
+            code,
         });
     }
     let mut serials: Vec<u32> = Vec::new();
@@ -316,14 +317,22 @@ fn add_volume(
     Ok(())
 }
 
-/// Adds the drive letters no volume claimed; false when they cannot be listed.
-fn drive_roots(options: &ListOptions, roots: &mut Vec<Root>, letters: u32) -> Result<bool> {
+/// Adds the drive letters no volume claimed; the error code when they cannot
+/// be listed.
+fn drive_roots(
+    options: &ListOptions,
+    roots: &mut Vec<Root>,
+    letters: u32,
+) -> Result<core::result::Result<(), i32>> {
     // 26 roots of 4 units ("C:\" and its NUL) and the final NUL.
     let mut buf = [0u16; 128];
     // SAFETY: `buf` is writable for its length in units.
     let n = unsafe { ffi::GetLogicalDriveStringsW(buf.len() as u32, buf.as_mut_ptr()) } as usize;
-    if n == 0 || n >= buf.len() {
-        return Ok(false);
+    if n == 0 {
+        return Ok(Err(last_error()));
+    }
+    if n >= buf.len() {
+        return Ok(Err(ffi::ERROR_INSUFFICIENT_BUFFER as i32));
     }
     for path in multi_sz(&buf[..n]) {
         let Some(letter) = drive_letter(path) else {
@@ -339,7 +348,7 @@ fn drive_roots(options: &ListOptions, roots: &mut Vec<Root>, letters: u32) -> Re
         };
         push(roots, root, options)?;
     }
-    Ok(true)
+    Ok(Ok(()))
 }
 
 /// What `GetDriveTypeW` says the storage is: a fixed drive is one [`fixed_kind`]
@@ -724,12 +733,35 @@ fn each_drive(mut f: impl FnMut(u32, &ffi::DiskPerformance)) -> Result<()> {
     }
 }
 
-/// The clock reading busy time is measured from: the first query's clock
-/// minus the uptime then (both 100 ns units), fixed for the process.
+/// The clock reading busy time is measured from: the query's clock minus the
+/// uptime (both 100 ns units), kept while the wall clock runs with the uptime.
 fn clock_origin(query_time: u64) -> u64 {
-    static ORIGIN: OnceLock<u64> = OnceLock::new();
-    *ORIGIN.get_or_init(|| query_time.saturating_sub(ffi::GetTickCount64().saturating_mul(10_000)))
+    static ORIGIN: AtomicU64 = AtomicU64::new(0);
+    let uptime = ffi::GetTickCount64().saturating_mul(10_000);
+    let kept = ORIGIN.load(Ordering::Relaxed);
+    let origin = anchored(kept, query_time, uptime);
+    if origin != kept {
+        ORIGIN.store(origin, Ordering::Relaxed);
+    }
+    origin
 }
+
+/// The origin for a query at `query_time` with the system up `uptime`: `kept`
+/// unless there is none or the wall clock has stepped (NTP, a manual change)
+/// more than [`CLOCK_STEP`] away from the uptime since, when it is re-anchored.
+/// Without this a step back of S would read 0% busy until S of real busy time
+/// had passed, and a step forward would read one spike.
+fn anchored(kept: u64, query_time: u64, uptime: u64) -> u64 {
+    let fresh = query_time.saturating_sub(uptime);
+    if kept == 0 || kept.abs_diff(fresh) > CLOCK_STEP {
+        fresh
+    } else {
+        kept
+    }
+}
+
+/// One second in 100 ns units: well above the tick count's 16 ms resolution.
+const CLOCK_STEP: u64 = 10_000_000;
 
 /// Busy time: the time the counters cover minus idle time. `QueryTime` is the
 /// system time of the query (wall clock, 100 ns since 1601), not a span, so it
@@ -871,6 +903,29 @@ mod tests {
         // Idle above the span saturates.
         assert_eq!(busy_time(origin + 1, 5, origin), Duration::ZERO);
         assert_eq!(busy_time(0, 0, origin), Duration::ZERO);
+    }
+
+    #[test]
+    fn test_disk_windows_busy_time_survives_a_clock_step() {
+        // 100 ns units. The first query sets the origin; queries that
+        // run with the uptime keep it, to within the tick resolution.
+        let (query, up) = (5_000_000_000_000u64, 1_000_000_000u64);
+        let origin = anchored(0, query, up);
+        assert_eq!(origin, query - up);
+        assert_eq!(
+            anchored(origin, query + 300_000_000, up + 300_160_000),
+            origin
+        );
+        // The wall clock stepped back an hour: re-anchored, so busy time
+        // keeps counting instead of reading zero for an hour.
+        let back = query + 300_000_000 - 36_000_000_000;
+        let moved = anchored(origin, back, up + 300_000_000);
+        assert_eq!(moved, back - (up + 300_000_000));
+        let idle = 200_000_000;
+        assert_eq!(
+            busy_time(back, idle, moved),
+            hundred_ns(up + 300_000_000 - idle)
+        );
     }
 
     #[test]

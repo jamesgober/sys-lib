@@ -193,11 +193,7 @@ pub(crate) fn load() -> Result<Option<Load>> {
     let n = unsafe { ffi::getloadavg(avg.as_mut_ptr(), 3) };
     match n {
         3 => Ok(Some(Load::new(avg[0] as f32, avg[1] as f32, avg[2] as f32))),
-        n if n < 0 => Err(super::os_error(
-            "load average",
-            "getloadavg",
-            super::last_errno(),
-        )),
+        // -1 sets no errno (POSIX), so there is no code to report.
         _ => Err(Error::Malformed {
             what: "load average",
             source: "getloadavg",

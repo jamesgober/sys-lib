@@ -84,7 +84,8 @@ fn set_load(what: &'static str) -> Result<ffi::ProcessorSetLoadInfo> {
     if kr != ffi::KERN_SUCCESS {
         return Err(kern_error(what, "processor_set_default", kr));
     }
-    let set = SendRight(set);
+    // SAFETY: on success the call added one user reference for this code.
+    let set = unsafe { SendRight::from_raw(set) };
     let mut info = ffi::ProcessorSetLoadInfo::default();
     let mut count = ffi::PROCESSOR_SET_LOAD_INFO_COUNT;
     // SAFETY: `info` is `count` `natural_t` units of writable memory; the
@@ -143,10 +144,19 @@ fn pid_count(what: &'static str) -> Result<u64> {
     for _ in 0..3 {
         // SAFETY: a null buffer asks for the estimate only.
         let estimate = unsafe { ffi::proc_listallpids(core::ptr::null_mut(), 0) };
-        let estimate = usize::try_from(estimate)
-            .ok()
-            .filter(|&n| n > 0)
-            .ok_or_else(|| super::os_error(what, "proc_listallpids", super::last_errno()))?;
+        let code = super::last_errno();
+        let estimate = match usize::try_from(estimate) {
+            Ok(n) if n > 0 => n,
+            // 0 sets no errno: there is no code to report.
+            Ok(_) => {
+                return Err(Error::Malformed {
+                    what,
+                    source: "proc_listallpids",
+                    line: None,
+                });
+            }
+            Err(_) => return Err(super::os_error(what, "proc_listallpids", code)),
+        };
         let room = estimate.saturating_add(64);
         if room > MAX_PIDS {
             return Err(Error::TooLarge {
@@ -199,10 +209,11 @@ fn local_offset(what: &'static str) -> Result<(i32, Option<String>)> {
     // SAFETY: `now` is a readable `time_t` and `tm` a writable `struct tm`.
     let result = unsafe { ffi::localtime_r(&raw const now, tm.as_mut_ptr()) };
     if result.is_null() {
-        return Err(Error::Os {
+        // localtime_r does not promise errno: no code to report.
+        return Err(Error::Malformed {
             what,
-            call: "localtime_r",
-            code: super::last_errno(),
+            source: "localtime_r",
+            line: None,
         });
     }
     // SAFETY: zeroed is a valid `struct tm` (integers and a null pointer), and
@@ -241,11 +252,14 @@ pub(crate) fn locale() -> Option<(String, String)> {
 /// Finder has, with no `LANG` set.
 #[cfg(target_os = "macos")]
 fn system_locale() -> Option<(String, String)> {
-    // SAFETY: no arguments; the returned reference is owned by `Cf`.
-    let locale = super::iokit::Cf::new(unsafe { ffi::CFLocaleCopyCurrent() })?;
-    // SAFETY: `locale` is a live CFLocale; the identifier it returns is owned by
-    // it, and `lent` ties the borrow to `locale`.
-    let id = locale.lent(unsafe { ffi::CFLocaleGetIdentifier(locale.raw()) })?;
+    // SAFETY: no arguments.
+    let raw = unsafe { ffi::CFLocaleCopyCurrent() };
+    // SAFETY: a Copy-rule result: null or one reference.
+    let locale = unsafe { super::iokit::Cf::new(raw) }?;
+    // SAFETY: `locale` is a live CFLocale.
+    let raw = unsafe { ffi::CFLocaleGetIdentifier(locale.raw()) };
+    // SAFETY: a Get-rule result from `locale`, which keeps it alive.
+    let id = unsafe { locale.lent(raw) }?;
     let mut buf = [0u8; crate::parse::locale::MAX_LOCALE];
     let raw = core::str::from_utf8(id.text(&mut buf)?).ok()?;
     let tag = crate::parse::locale::tag(raw)?;

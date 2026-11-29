@@ -78,19 +78,40 @@ pub(crate) fn status_number(root: &Root, key: &[u8]) -> Result<Option<u64>> {
 /// When this process started: `stat` field 22 (ticks since boot) after the
 /// boot time.
 pub(crate) fn started_at(root: &Root, ticks_per_sec: u64, boot: SystemTime) -> Result<SystemTime> {
+    started_from(root, "/proc/self/stat", ticks_per_sec, boot)
+}
+
+/// When process `pid` started, for the guard's check of a pid file (D-112):
+/// the one read of another process's `/proc` entry.
+#[cfg(feature = "guard")]
+pub(crate) fn started_at_pid(
+    root: &Root,
+    pid: u32,
+    ticks_per_sec: u64,
+    boot: SystemTime,
+) -> Result<SystemTime> {
+    started_from(root, &format!("/proc/{pid}/stat"), ticks_per_sec, boot)
+}
+
+fn started_from(
+    root: &Root,
+    stat: &str,
+    ticks_per_sec: u64,
+    boot: SystemTime,
+) -> Result<SystemTime> {
     let ticks = root
         .with(
-            "/proc/self/stat",
+            stat,
             "process start",
-            "/proc/self/stat",
+            "/proc/<pid>/stat",
             procfs::stat_start_ticks,
         )?
-        .ok_or_else(|| malformed("/proc/self/stat"))?;
+        .ok_or_else(|| malformed("/proc/<pid>/stat"))?;
     let hz = ticks_per_sec.max(1);
     let since_boot =
         Duration::from_secs(ticks / hz) + Duration::from_nanos((ticks % hz) * 1_000_000_000 / hz);
     boot.checked_add(since_boot)
-        .ok_or_else(|| malformed("/proc/self/stat"))
+        .ok_or_else(|| malformed("/proc/<pid>/stat"))
 }
 
 /// Storage I/O: `/proc/self/io` (`read_bytes`, `write_bytes` count storage;

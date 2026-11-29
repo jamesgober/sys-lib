@@ -511,6 +511,167 @@ pub(crate) fn open_files_ceiling() -> Option<u64> {
     None
 }
 
+/// Creates `dir` with a protected access list for this account, `SYSTEM`,
+/// and `Administrators` alone, set as it is created, the Windows counterpart
+/// of mode 0700. Missing parents are created as usual. A directory that
+/// appeared meanwhile is left for the caller's checks.
+#[cfg(feature = "guard")]
+pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
+    let user = token_user_sid()?;
+    let sddl = wide(&format!(
+        "D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+    ));
+    let mut descriptor = core::ptr::null_mut();
+    // SAFETY: `sddl` is NUL-terminated; `descriptor` is a writable pointer
+    // slot; a null length pointer is allowed.
+    let ok = unsafe {
+        ffi::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            ffi::SDDL_REVISION_1,
+            &raw mut descriptor,
+            core::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let descriptor = LocalMemory(descriptor);
+    let attributes = ffi::SecurityAttributes {
+        length: u32::try_from(core::mem::size_of::<ffi::SecurityAttributes>()).unwrap_or(u32::MAX),
+        security_descriptor: descriptor.0,
+        inherit_handle: 0,
+    };
+    let path: Vec<u16> = dir
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: `path` is NUL-terminated; `attributes` points to the descriptor,
+    // which lives until `descriptor` drops after the call.
+    let ok = unsafe { ffi::CreateDirectoryW(path.as_ptr(), &raw const attributes) };
+    if ok == 0 {
+        let e = std::io::Error::last_os_error();
+        if e.raw_os_error() != Some(ffi::ERROR_ALREADY_EXISTS as i32) {
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+/// This process's user, as a SID string (`S-1-5-21-...`).
+#[cfg(feature = "guard")]
+fn token_user_sid() -> std::io::Result<String> {
+    let mut token = core::ptr::null_mut();
+    // SAFETY: the pseudo-handle of this process is always valid; `token` is writable.
+    let ok = unsafe {
+        ffi::OpenProcessToken(ffi::GetCurrentProcess(), ffi::TOKEN_QUERY, &raw mut token)
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let token = Owned(token);
+    // TOKEN_USER plus the SID it points to: a SID is at most 68 bytes.
+    let mut buf = [0usize; 16];
+    let mut needed = 0u32;
+    // SAFETY: `token` is open for query; `buf` is the size passed, aligned for
+    // TOKEN_USER.
+    let ok = unsafe {
+        ffi::GetTokenInformation(
+            token.0,
+            ffi::TOKEN_USER_CLASS,
+            buf.as_mut_ptr().cast::<c_void>(),
+            u32::try_from(core::mem::size_of_val(&buf)).unwrap_or(u32::MAX),
+            &raw mut needed,
+        )
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: the call succeeded, so `buf` starts with a TOKEN_USER; `buf` is
+    // aligned for it.
+    let user = unsafe { buf.as_ptr().cast::<ffi::SidAndAttributes>().read() };
+    let mut text = core::ptr::null_mut();
+    // SAFETY: `user.sid` is the valid SID the token returned, inside `buf`;
+    // `text` is a writable pointer slot.
+    let ok = unsafe { ffi::ConvertSidToStringSidW(user.sid, &raw mut text) };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let text = LocalMemory(text.cast::<c_void>());
+    let units = text.0.cast::<u16>();
+    let mut len = 0usize;
+    // SAFETY: the string is NUL-terminated, and a SID string is under 200
+    // units, so every unit read up to the NUL is inside it.
+    while len < 256 {
+        let unit = units.wrapping_add(len);
+        // SAFETY: as above, `unit` is inside the string.
+        if unsafe { *unit } == 0 {
+            break;
+        }
+        len += 1;
+    }
+    // SAFETY: the `len` units before the NUL were just read.
+    let units = unsafe { core::slice::from_raw_parts(units, len) };
+    Ok(String::from_utf16_lossy(units))
+}
+
+/// Memory from `LocalAlloc`, freed on drop.
+struct LocalMemory(*mut c_void);
+
+impl Drop for LocalMemory {
+    fn drop(&mut self) {
+        // SAFETY: the OS allocated the memory with LocalAlloc; it is freed once.
+        unsafe { ffi::LocalFree(self.0) };
+    }
+}
+
+/// When process `pid` started, if it is still running and this account may
+/// query it: the guard's check of a pid file (D-112).
+#[cfg(feature = "guard")]
+pub(crate) fn process_started(pid: u32) -> Option<std::time::SystemTime> {
+    // SAFETY: plain values; a null handle is failure.
+    let handle = unsafe {
+        ffi::OpenProcess(
+            ffi::PROCESS_QUERY_LIMITED_INFORMATION | ffi::PROCESS_SYNCHRONIZE,
+            0,
+            pid,
+        )
+    };
+    if handle.is_null() {
+        return None;
+    }
+    let handle = Owned(handle);
+    // An exited process can still be opened while handles to it remain.
+    // SAFETY: `handle` is open with SYNCHRONIZE.
+    if unsafe { ffi::WaitForSingleObject(handle.0, 0) } != ffi::WAIT_TIMEOUT {
+        return None;
+    }
+    let (mut creation, mut exit, mut kernel, mut user) = (
+        ffi::FileTime::default(),
+        ffi::FileTime::default(),
+        ffi::FileTime::default(),
+        ffi::FileTime::default(),
+    );
+    // SAFETY: `handle` is open with query access; the outputs are writable.
+    let ok = unsafe {
+        ffi::GetProcessTimes(
+            handle.0,
+            &raw mut creation,
+            &raw mut exit,
+            &raw mut kernel,
+            &raw mut user,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    filetime_to_system(creation.get())
+}
+
 #[cfg(feature = "guard")]
 pub(crate) fn lock_open_options(options: &mut OpenOptions) {
     use std::os::windows::fs::OpenOptionsExt;

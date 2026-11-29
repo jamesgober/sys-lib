@@ -250,8 +250,9 @@ const STACK_SYSCTL: usize = 16 << 10;
 
 /// Calls `f` with a sysctl of variable size: in a stack buffer when it fits,
 /// else in a heap buffer bounded at `max` bytes (checked before allocating).
-/// Entries appearing between the size query and the read (`ENOMEM`) mean
-/// asking again, at most three times.
+/// Entries appearing between the size query and the read (`ENOMEM`), or a
+/// table that changed while it was copied (`EBUSY`: `kern.devstat.all` when a
+/// disk comes or goes), mean asking again, at most three times.
 fn with_sysctl<R>(
     what: &'static str,
     source: &'static str,
@@ -278,7 +279,7 @@ fn with_sysctl<R>(
         };
         match sysctl_raw(key, Some(buf)) {
             Ok(len) => return f(&buf[..len.min(buf.len())]),
-            Err(ffi::ENOMEM) => {}
+            Err(ffi::ENOMEM | ffi::EBUSY) => {}
             Err(code) => return Err(os_error(what, source, code)),
         }
     }

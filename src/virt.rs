@@ -208,6 +208,11 @@ pub fn cloud() -> Option<Cloud> {
     *FACTS.get_or_init(crate::sys::cloud)
 }
 
+/// The chassis asset tags that name a cloud: Azure's, then Oracle's. No other
+/// asset tag is kept, since a tag can identify a machine.
+pub(crate) const CLOUD_ASSET_TAGS: [&str; 2] =
+    ["7783-7084-3265-9085-8269-3286-77", "OracleCloud.com"];
+
 /// The firmware strings the detection reads, from sysfs or SMBIOS.
 #[cfg_attr(target_vendor = "apple", allow(dead_code))]
 #[derive(Clone, Copy, Debug, Default)]
@@ -313,10 +318,10 @@ pub(crate) fn cloud_from_dmi(dmi: &Dmi<'_>, hypervisor: Option<Hypervisor>) -> O
         return Some(*c);
     }
     // Azure's asset tag is a fixed string; Oracle's is too.
-    if dmi.asset_tag == "7783-7084-3265-9085-8269-3286-77" {
+    if dmi.asset_tag == CLOUD_ASSET_TAGS[0] {
         return Some(Cloud::Azure);
     }
-    if dmi.asset_tag == "OracleCloud.com" {
+    if dmi.asset_tag == CLOUD_ASSET_TAGS[1] {
         return Some(Cloud::Oracle);
     }
     match hypervisor {
