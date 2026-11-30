@@ -284,6 +284,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: asan
+      # Readable leak stacks, which the suppressions in .github/lsan.supp
+      # match against.
+      - name: Find a symbolizer
+        if: runner.os == 'Linux'
+        run: |
+          s=$(command -v llvm-symbolizer || ls /usr/bin/llvm-symbolizer-* 2>/dev/null | sort -V | tail -1)
+          test -n "$s"
+          echo "ASAN_SYMBOLIZER_PATH=$s" >> "$GITHUB_ENV"
       # Every test, the FFI backends included, with each allocation and
       # access checked (threat T12). Naming the target keeps build scripts
       # out of the instrumented build.
@@ -292,6 +300,7 @@ jobs:
         env:
           RUSTFLAGS: "-Zsanitizer=address"
           ASAN_OPTIONS: "detect_leaks=${{ matrix.leaks }}:detect_stack_use_after_return=1"
+          LSAN_OPTIONS: "suppressions=${{ github.workspace }}/.github/lsan.supp:print_suppressions=1"
           PROPTEST_CASES: "32"
 
   # A DLL in the import table that a stripped-down Windows lacks stops the whole

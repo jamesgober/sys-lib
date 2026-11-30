@@ -1,0 +1,5 @@
+# Facts that live for the whole process are built once, inside a OnceLock, and
+# leaked on purpose so readers get `&'static` values. A unit test that builds
+# one directly drops the only reference, which LeakSanitizer reports.
+leak:sys_lib::os::keep
+leak:sys_lib::os::from_facts
