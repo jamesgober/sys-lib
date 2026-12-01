@@ -41,3 +41,12 @@ The full model, with the attackers considered, is in `dev/PLAN.md` section 14.
 ## Long runs
 
 Before each release, every fuzz target runs for 24 hours (five chained rounds on GitHub's runners, `fuzz.yml` with `long`), and the soak run (`bench/src/bin/soak.rs`) calls every reading in a loop and fails if this process's memory or open descriptors grow.
+
+For 0.8.0:
+
+| Run | Where | Length | Result |
+|---|---|---|---|
+| Soak | Linux (`ubuntu-latest`) | 5 h 40 min, 20 349 rounds | no growth: 3.3 MiB resident and 5 descriptors from start to end |
+| Soak | macOS (`macos-latest`) | 5 h 40 min, 18 743 rounds | no growth: 7.3 MiB at the warm-up peak, at most 6.9 MiB after; 10 descriptors |
+| Soak | Windows (`windows-latest`) | 5 h 40 min, 143 705 rounds | no growth: 9.8 MiB at the warm-up peak, at most 10.0 MiB after; 160 handles |
+| Soak | Windows 11 workstation | 8 h, 153 626 rounds | no growth: 11.2 MiB at the warm-up peak, at most 11.3 MiB after; 176 handles |
