@@ -61,6 +61,9 @@ guard is as strict on Windows as on Unix, and the release went through a
   next fields into the drive's name, and only a cloud's fixed asset tag is kept
   from the firmware table.
 - The message for a user without a home directory had stray spaces.
+- A very long CPU name, such as a crafted `model name` in a container's
+  `/proc/cpuinfo`, no longer takes seconds to minutes to clean: names are cut
+  to 256 bytes first. Real ones are at most 48.
 
 ---
 

@@ -10,8 +10,12 @@
 /// Processor"), so the rules run until nothing changes: a cleaned name never
 /// cleans further. Each pass that changes the name shortens it or turns its
 /// whitespace into single spaces, so the loop ends.
+///
+/// A pass can remove as little as one word, so the name is first cut to
+/// [`MAX_RAW`] bytes: a hostile name (a container's `/proc/cpuinfo` can hold
+/// one of 1 MiB) costs microseconds, not minutes.
 pub(crate) fn clean(raw: &str) -> String {
-    let mut name = clean_once(raw);
+    let mut name = clean_once(cut(raw, MAX_RAW));
     loop {
         let next = clean_once(&name);
         if next == name {
@@ -19,6 +23,23 @@ pub(crate) fn clean(raw: &str) -> String {
         }
         name = next;
     }
+}
+
+/// The longest brand string cleaned. CPUID's is 48 bytes, and the names the
+/// registry, sysctl, and `/proc/cpuinfo` report on real machines are as
+/// short; the rest of a longer one is dropped.
+pub(crate) const MAX_RAW: usize = 256;
+
+/// `s` cut to at most `max` bytes, at a character boundary.
+fn cut(s: &str, max: usize) -> &str {
+    if s.len() <= max {
+        return s;
+    }
+    let mut end = max;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
 }
 
 /// One pass of [`clean`]'s rules.
@@ -165,6 +186,27 @@ pub(crate) fn arm_name(parts: &[(u32, u32)]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg_attr(miri, ignore = "a megabyte of input is hours under Miri")]
+    fn test_attack_t6_hostile_brand_strings_clean_in_bounded_time() {
+        // Each of these takes one pass per word or mark to clean in full, and
+        // a container's /proc/cpuinfo can hold a 1 MiB name.
+        let words = format!("Intel {}", "a-core processor ".repeat(60_000));
+        let marks = format!("{}{}", "(T".repeat(200_000), "M)".repeat(200_000));
+        let freqs = format!("Intel{}", " @1GHz".repeat(170_000));
+        for hostile in [words, marks, freqs] {
+            let start = std::time::Instant::now();
+            let name = clean(&hostile);
+            assert!(name.len() <= MAX_RAW, "{}", name.len());
+            assert_eq!(clean(&name), name);
+            let took = start.elapsed();
+            assert!(took < std::time::Duration::from_millis(50), "{took:?}");
+        }
+        // The cut never splits a character.
+        assert!(clean(&"é".repeat(MAX_RAW)).len() <= MAX_RAW);
+        assert_eq!(cut("aé", 2), "a");
+    }
 
     /// Real brand strings, as `/proc/cpuinfo`, `machdep.cpu.brand_string`, and the
     /// Windows registry report them, with the expected clean name.
