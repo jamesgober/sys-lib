@@ -1,0 +1,135 @@
+name: Integration
+
+# The two start-ups sys-lib is built for, on every environment it is meant
+# for (dev/ROADMAP.md, 0.9): a service's boot phase 0 (examples/boot.rs) and a
+# database start-up (examples/database.rs). Each example exits 1 when a
+# reading breaks its own rules or differs from what the environment is known
+# to give, which each job states with SYS_LIB_EXPECT_* variables.
+on:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  native:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Linux server x86-64", os: ubuntu-24.04 }
+          - { name: "Linux server Arm64", os: ubuntu-24.04-arm }
+          - { name: "Windows Server", os: windows-latest }
+          - { name: "macOS Apple silicon", os: macos-latest }
+          - { name: "macOS Intel", os: macos-15-intel }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --example boot --example database
+      - name: Service boot
+        shell: bash
+        env:
+          SYS_LIB_EXPECT_CONTAINER: none
+          SYS_LIB_EXPECT_KUBERNETES: "false"
+        run: target/release/examples/boot
+      - name: Database start-up
+        shell: bash
+        run: target/release/examples/database "$RUNNER_TEMP/db"
+
+  docker:
+    name: Docker, 1 GiB and 2 CPUs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --example boot --example database
+      - name: Both start-ups in the container
+        run: |
+          docker run --rm --memory=1g --cpus=2 \
+            -e SYS_LIB_EXPECT_MEMORY=1073741824 -e SYS_LIB_EXPECT_CPUS=2 \
+            -e SYS_LIB_EXPECT_CONTAINER=docker -e SYS_LIB_EXPECT_KUBERNETES=false \
+            -v "$PWD/target/release/examples:/bin/sys-lib:ro" ubuntu:24.04 \
+            sh -c '/bin/sys-lib/boot && /bin/sys-lib/database /var/lib/exampledb'
+
+  kubernetes:
+    name: Kubernetes pod, 512 MiB and 1 CPU
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --example boot --example database
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: sys-lib
+      - name: Image
+        run: |
+          mkdir -p image
+          cp target/release/examples/boot target/release/examples/database image/
+          printf 'FROM ubuntu:24.04\nCOPY boot database /usr/local/bin/\n' > image/Dockerfile
+          docker build -q -t sys-lib-integration:ci image
+          kind load docker-image sys-lib-integration:ci --name sys-lib
+      - name: Both start-ups in a pod with limits
+        run: |
+          cat > pod.yaml <<'EOF'
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: sys-lib
+          spec:
+            restartPolicy: Never
+            containers:
+              - name: start-ups
+                image: sys-lib-integration:ci
+                imagePullPolicy: Never
+                command: ["sh", "-c", "boot && database /var/lib/exampledb"]
+                env:
+                  - { name: SYS_LIB_EXPECT_MEMORY, value: "536870912" }
+                  - { name: SYS_LIB_EXPECT_CPUS, value: "1" }
+                  - { name: SYS_LIB_EXPECT_CONTAINER, value: containerd }
+                  - { name: SYS_LIB_EXPECT_KUBERNETES, value: "true" }
+                resources:
+                  requests: { memory: 512Mi, cpu: "1" }
+                  limits: { memory: 512Mi, cpu: "1" }
+          EOF
+          kubectl apply -f pod.yaml
+          kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/sys-lib --timeout=180s || true
+          kubectl logs pod/sys-lib
+          test "$(kubectl get pod sys-lib -o jsonpath='{.status.phase}')" = Succeeded
+
+  freebsd:
+    name: FreeBSD 14 VM
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Both start-ups in FreeBSD
+        uses: vmactions/freebsd-vm@v1.5.9
+        with:
+          release: "14"
+          copyback: false
+          run: |
+            set -eu
+            pw useradd -n ci -m -s /bin/sh
+            chown -R ci .
+            cat > /tmp/ci.sh <<'EOS'
+            set -eu
+            fetch -q -o /tmp/rustup-init https://static.rust-lang.org/rustup/dist/x86_64-unknown-freebsd/rustup-init
+            chmod +x /tmp/rustup-init
+            /tmp/rustup-init -y -q --profile minimal --default-toolchain stable
+            . "$HOME/.cargo/env"
+            cd "$1"
+            cargo build --release --example boot --example database
+            SYS_LIB_EXPECT_CONTAINER=none SYS_LIB_EXPECT_KUBERNETES=false target/release/examples/boot
+            target/release/examples/database "$HOME/db"
+            EOS
+            su -l ci -c "sh /tmp/ci.sh '$PWD'"

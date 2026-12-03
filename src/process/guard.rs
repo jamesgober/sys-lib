@@ -103,6 +103,7 @@ impl Guard {
             umask: Some(DEFAULT_UMASK),
             open_files_target: DEFAULT_OPEN_FILES_TARGET,
             open_files_minimum: DEFAULT_OPEN_FILES_MINIMUM,
+            process_wide: true,
         }
     }
 
@@ -160,6 +161,7 @@ pub struct GuardBuilder {
     umask: Option<u32>,
     open_files_target: u64,
     open_files_minimum: u64,
+    process_wide: bool,
 }
 
 impl GuardBuilder {
@@ -220,6 +222,19 @@ impl GuardBuilder {
         self
     }
 
+    /// Whether the guard may change state the whole process shares: the umask
+    /// and the open-file limit (default true). Pass false from a library or
+    /// a component inside a larger program: the guard then takes the lock
+    /// and nothing else. It neither reads nor sets the umask (reading it
+    /// means setting it, which races other threads), leaves the open-file
+    /// limit alone, and does not check it against the minimum. The report
+    /// shows the umask as `None` and the limit unchanged.
+    #[must_use]
+    pub fn process_wide(mut self, on: bool) -> Self {
+        self.process_wide = on;
+        self
+    }
+
     /// Starts the guard. See [`guard`] for the errors.
     pub fn build(self) -> Result<Guard> {
         validate_name(&self.name)?;
@@ -227,12 +242,16 @@ impl GuardBuilder {
 
         // Plan the open-file limit first, so a refusal changes nothing (E-67).
         let files_before = sys::open_files_limit()?;
-        let raise_to = plan_open_files(
-            files_before,
-            self.open_files_target,
-            self.open_files_minimum,
-            sys::open_files_ceiling(),
-        )?;
+        let raise_to = if self.process_wide {
+            plan_open_files(
+                files_before,
+                self.open_files_target,
+                self.open_files_minimum,
+                sys::open_files_ceiling(),
+            )?
+        } else {
+            None
+        };
 
         let (lock, lock_file, lock_filesystem) = if self.lock {
             let dir = match &self.lock_dir {
@@ -287,6 +306,7 @@ impl GuardBuilder {
         };
 
         let (umask_before, umask_after) = match self.umask {
+            _ if !self.process_wide => (None, None),
             Some(mask) => {
                 let before = sys::swap_umask(mask);
                 (before, before.map(|_| mask))
@@ -305,7 +325,7 @@ impl GuardBuilder {
         // umask, and every Windows process starts with the loader's worker
         // threads, so a count there would warn on every start.
         #[cfg(unix)]
-        if let Some(threads) = sys::thread_count().filter(|&n| n > 1) {
+        if let Some(threads) = sys::thread_count().filter(|&n| n > 1 && self.process_wide) {
             warnings.push(GuardWarning::ThreadsAlreadyRunning { threads });
         }
 
@@ -808,9 +828,7 @@ mod tests {
         let dir = temp_dir("second");
         let first = Guard::builder("guard-test")
             .lock_dir(&dir)
-            .keep_umask()
-            .open_files_target(0)
-            .open_files_minimum(0)
+            .process_wide(false)
             .build()
             .unwrap();
         let lock = first.lock_file().unwrap().to_path_buf();
@@ -821,9 +839,7 @@ mod tests {
         );
         let second = Guard::builder("guard-test")
             .lock_dir(&dir)
-            .keep_umask()
-            .open_files_target(0)
-            .open_files_minimum(0)
+            .process_wide(false)
             .build();
         match second {
             Err(Error::AlreadyRunning { pid, lock_file }) => {
@@ -837,9 +853,7 @@ mod tests {
         assert!(lock.exists());
         let again = Guard::builder("guard-test")
             .lock_dir(&dir)
-            .keep_umask()
-            .open_files_target(0)
-            .open_files_minimum(0)
+            .process_wide(false)
             .build();
         assert!(again.is_ok());
         drop(again);
@@ -853,9 +867,7 @@ mod tests {
         let dir = temp_dir("held");
         let g = Guard::builder("held")
             .lock_dir(&dir)
-            .keep_umask()
-            .open_files_target(0)
-            .open_files_minimum(0)
+            .process_wide(false)
             .build()
             .unwrap();
         assert!(g.is_held());
@@ -878,9 +890,7 @@ mod tests {
     fn test_guard_without_lock_is_not_held() {
         let g = Guard::builder("unheld")
             .lock(false)
-            .keep_umask()
-            .open_files_target(0)
-            .open_files_minimum(0)
+            .process_wide(false)
             .build()
             .unwrap();
         assert!(!g.is_held());
@@ -913,13 +923,48 @@ mod tests {
     fn test_guard_lock_false_takes_no_lock() {
         let g = Guard::builder("nolock")
             .lock(false)
-            .keep_umask()
-            .open_files_target(0)
-            .open_files_minimum(0)
+            .process_wide(false)
             .build()
             .unwrap();
         assert_eq!(g.lock_file(), None);
         assert!(g.report().warnings.contains(&GuardWarning::LockDisabled));
+    }
+
+    #[test]
+    fn test_guard_process_wide_false_touches_no_process_state() {
+        // A library inside a larger program takes the lock and nothing else.
+        // A minimum no machine meets would refuse the start if it were
+        // checked, and a umask set would change what the test reads back.
+        let dir = temp_dir("embedded");
+        #[cfg(unix)]
+        let before = sys::swap_umask(0o022);
+        let g = Guard::builder("embedded")
+            .lock_dir(&dir)
+            .open_files_minimum(u64::MAX)
+            .umask(0o077)
+            .process_wide(false)
+            .build()
+            .unwrap();
+        #[cfg(unix)]
+        {
+            let after = sys::swap_umask(0o022);
+            assert_eq!(after, Some(0o022));
+            if let Some(b) = before {
+                sys::swap_umask(b);
+            }
+        }
+        let report = g.report();
+        assert!(g.lock_file().is_some());
+        assert_eq!((report.umask_before, report.umask_after), (None, None));
+        assert_eq!(report.open_files_after, report.open_files_before);
+        assert!(
+            !report
+                .warnings
+                .iter()
+                .any(|w| matches!(w, GuardWarning::ThreadsAlreadyRunning { .. }))
+        );
+        drop(g);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -996,9 +1041,7 @@ mod tests {
         let build = || {
             Guard::builder("h")
                 .lock_dir(&dir)
-                .keep_umask()
-                .open_files_target(0)
-                .open_files_minimum(0)
+                .process_wide(false)
                 .build()
         };
         let held = build().unwrap();
@@ -1063,9 +1106,7 @@ mod tests {
         fs::write(dir.join("g.pid"), b"999999\n").unwrap();
         let g = Guard::builder("g")
             .lock_dir(&dir)
-            .keep_umask()
-            .open_files_target(0)
-            .open_files_minimum(0)
+            .process_wide(false)
             .build()
             .unwrap();
         assert_eq!(read_pid(&dir.join("g.pid")), Some(std::process::id()));

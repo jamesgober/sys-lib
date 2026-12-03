@@ -94,11 +94,11 @@ Costs are estimates (marked [est.]) until they are measured in `0.7.0`; measured
 
 ```toml
 [dependencies]
-sys = { package = "sys-lib", version = "0.8" }
+sys = { package = "sys-lib", version = "0.9" }
 # Without instance info and the process guard (no dependencies at all):
-# sys = { package = "sys-lib", version = "0.8", default-features = false }
+# sys = { package = "sys-lib", version = "0.9", default-features = false }
 # With device identity (from 0.5):
-# sys = { package = "sys-lib", version = "0.8", features = ["device-id"] }
+# sys = { package = "sys-lib", version = "0.9", features = ["device-id"] }
 ```
 
 The package is `sys-lib` on crates.io (`sys` and `system` were taken). Cargo's rename makes it `sys` in your code, so every file writes `sys::os::name()` with no import line. Without the rename (`sys-lib = "0.4"`), add `use sys_lib as sys;` at the top of a file and the code is the same.
@@ -866,6 +866,7 @@ impl GuardBuilder {
     pub fn keep_umask(self) -> Self;                          // leave the umask alone
     pub fn open_files_target(self, n: u64) -> Self;           // default 65_536
     pub fn open_files_minimum(self, n: u64) -> Self;          // default 1_024
+    pub fn process_wide(self, on: bool) -> Self;              // default true; false: the lock only (0.9)
     pub fn build(self) -> Result<Guard>;
 }
 
@@ -923,6 +924,8 @@ What the guard does, in order:
 | 4. pid file | `<dir>/<name>.pid` written after the lock is held, with `path_lib::write_atomic` | same (the locked file cannot be read by another process, so the pid lives beside it) |
 | 5. open-file limit, raised | soft limit raised to the target, capped at the hard limit, on Linux at `/proc/sys/fs/nr_open`, and on macOS at `kern.maxfilesperproc` | not applicable (no per-process descriptor count for sockets); reported as unlimited |
 | 6. umask | `umask(0o027)`: owner read and write, group read, others nothing | not applicable; `umask_after` is `None` |
+
+With `process_wide(false)`, for a library or a component inside a larger program, the guard does steps 2 to 4 only: it neither checks nor raises the open-file limit, and it neither reads nor sets the umask (reading it means setting it, which races the program's other threads). The report shows the umask as `None` and the limit as it was.
 
 The lock file is **never deleted**, not even on a clean exit: deleting it would let a waiting process lock the unlinked file while a third creates a new one, and two copies would run. On Unix something else can still delete it while it is held (a temporary-file cleaner, an operator's `rm`, the removal of a directory above it), and a copy started afterwards would lock a new file; a service that runs for long checks `guard.is_held()` periodically and stops when it is false. On Windows the held file cannot be deleted. The name must be 1 to 64 characters of ASCII letters, digits, `-`, `_`, `.`, not starting with `.`. The umask is process-wide, so call the guard before starting threads; on Unix, if other threads already run, the report says so. Privileges are not dropped here: that is shield-sec's job, after the listening sockets are bound.
 
@@ -2295,7 +2298,7 @@ pub enum Strength { Strong, Weak }
 | VRT-03 | `hypervisor()`, `container()` | about 1 ns |
 | VRT-04 | `evidence` | 0 |
 
-Layered checks (CPUID hypervisor leaves, DMI strings, hypervisor files, container marker files and cgroup names, the overlay root, the Kubernetes service account, WSL's kernel release) with every check that fired named in `evidence` (constant strings, never raw values). A Windows **host** with Hyper-V, WSL 2, or virtualization-based security enabled sees "Microsoft Hv" in CPUID too; with the root-partition privilege it is not reported as a VM (checked on such a host). Under Rosetta 2 CPUID is not read: translation is not virtualization. Inside WSL 2 both `is_vm()` and `is_wsl()` are true. A container inside a VM sets both `container` and `hypervisor`. Evidence from environment variables (`KUBERNETES_SERVICE_HOST`) is `Weak`: any process can set it.
+Layered checks (CPUID hypervisor leaves, DMI strings, hypervisor files, container marker files and cgroup names, the kubelet's mounts and the overlay root's layers, the overlay root, the Kubernetes service account, WSL's kernel release) with every check that fired named in `evidence` (constant strings, never raw values). A Windows **host** with Hyper-V, WSL 2, or virtualization-based security enabled sees "Microsoft Hv" in CPUID too; with the root-partition privilege it is not reported as a VM (checked on such a host). Under Rosetta 2 CPUID is not read: translation is not virtualization. Inside WSL 2 both `is_vm()` and `is_wsl()` are true. A container inside a VM sets both `container` and `hypervisor`. Evidence from environment variables (`KUBERNETES_SERVICE_HOST`) is `Weak`: any process can set it.
 
 Detection is advisory. Do not make security decisions on it (threat T14).
 
