@@ -18,8 +18,14 @@ pub(crate) fn memory_modules() -> Result<Vec<MemoryModule>> {
 
 pub(crate) fn memory(want: MemWant) -> Result<MemRaw> {
     const WHAT: &str = "memory";
-    let total = super::sysctl_int(c"hw.memsize").map_err(|e| e.into_error(WHAT, c"hw.memsize"))?;
-    let vm = vm_statistics(WHAT)?;
+    let total = host_total(WHAT)?;
+    // The total alone needs no VM counters (and works in a sandbox that
+    // refuses `host_statistics64`).
+    let vm = if want.free {
+        vm_statistics(WHAT)?
+    } else {
+        ffi::VmStatistics64::default()
+    };
     let swap = if want.swap { Some(swap()?) } else { None };
     let raw = raw_from(total, &vm, kernel_page_size(), swap);
     #[cfg(target_os = "ios")]
@@ -82,6 +88,17 @@ fn raw_from(total: u64, vm: &ffi::VmStatistics64, page: u64, swap: Option<(u64, 
         swap,
         source: Some(MemorySource::Host),
     }
+}
+
+/// `hw.memsize`, read once: the installed memory of a Mac cannot change while
+/// it runs.
+fn host_total(what: &'static str) -> Result<u64> {
+    static TOTAL: OnceLock<u64> = OnceLock::new();
+    if let Some(&total) = TOTAL.get() {
+        return Ok(total);
+    }
+    let total = super::sysctl_int(c"hw.memsize").map_err(|e| e.into_error(what, c"hw.memsize"))?;
+    Ok(*TOTAL.get_or_init(|| total))
 }
 
 /// The host's VM counters.

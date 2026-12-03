@@ -543,9 +543,12 @@ pub(crate) const fn form_from_pm_profile(profile: u8) -> Option<FormFactor> {
 }
 
 /// A static fact's text, kept for the life of the process. Called only from
-/// `OnceLock` initialisers, so each string is stored once.
+/// `OnceLock` initialisers, so each string is stored once. The text is copied
+/// so that every string kept this way is allocated here, which is the one
+/// place the leak checker's suppression (`.github/lsan.supp`) names.
 pub(crate) fn keep(s: String) -> &'static str {
-    Box::leak(s.into_boxed_str())
+    let kept: Box<str> = s.as_str().into();
+    Box::leak(kept)
 }
 
 fn keep_opt(s: Option<String>) -> Option<&'static str> {

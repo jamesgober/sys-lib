@@ -74,6 +74,9 @@ Everything below is checked by compiling and on CI runners, which are virtual ma
 - Nano Server: CI runs a real binary there, so the imports load. user32, tbs, and powrprof are loaded at run time from System32 (D-070): on Nano Server `gpu::list()` is `Unsupported` and the power plan, TPM, and turbo fields are unknown.
 - **Reports.** `sensors::temperatures()` lists drives only; there is no unprivileged documented CPU temperature. The readiness report's ephemeral-port check is `Unknown` (no documented source), and the open-file check passes (handles have no per-process limit). `security::posture()` reads the registry for Secure Boot, VBS, HVCI, and the firewall (true or false only when every profile agrees); BitLocker is `None`.
 - `process::threads()` takes a process snapshot: tens of milliseconds on a host with many processes.
+- **Minimum version:** Windows 10 version 1511, or Windows Server 2016 (D-116). Older builds do not load a binary that links sys-lib (`IsWow64Process2`).
+- `cpu::available()` counts every processor of each processor group the process spans: Windows has no call for a process's affinity within several groups (D-117). On machines with one group (64 processors or fewer) the count follows the affinity mask exactly.
+- **Process guard:** a missing lock directory is created private (this account, `SYSTEM`, and `Administrators`), and a lock directory other accounts can change is refused, as on Unix (D-113).
 
 ## Android
 

@@ -13,6 +13,60 @@
 
 ---
 
+## [0.8.0] - 2026-12-02
+
+Hardening: every threat in the model has a named attack test, the process
+guard is as strict on Windows as on Unix, and the release went through a
+24-hour fuzz run per parser and a soak run.
+
+### Added
+
+- `docs/SECURITY.md`: what the crate guarantees, every threat with its
+  defence, its cost, and its test, and how to report a vulnerability.
+- An AddressSanitizer job on Linux and macOS that runs every test.
+- A soak run (`bench/src/bin/soak.rs`) that calls every reading in a loop and
+  fails if memory or open descriptors grow, and the long runs before a release
+  (`fuzz.yml` with `long`: 24 hours per fuzz target, and the soak run).
+
+### Changed
+
+- **Windows process guard:** a missing lock directory is created for this
+  account, `SYSTEM`, and `Administrators` alone, and a lock directory another
+  account can change is refused, as group- or world-writable directories are
+  on Unix. A program that used a directory under `C:\ProgramData` directly
+  must move its lock to a private directory. The default directory is created
+  the same way.
+- `Error::AlreadyRunning` names a pid only when that process is running and
+  started before its pid file was written; otherwise the pid is `None`. It
+  never names a process that cannot be the other copy.
+- `mem::total()`, `mem::host_total()`, and `mem::limit()` read only what they
+  return: no VM counters for a total, and on Linux no soft or swap limit files
+  for the total. macOS and FreeBSD read the installed memory once.
+- macOS memory and CPU readings no longer fetch and return the host port on
+  every call, and `device::id` finds the platform device by path instead of
+  searching the registry.
+- The minimum Windows is 10 version 1511, or Server 2016.
+- Requires path-lib 1.3 (with the `guard` feature).
+
+### Fixed
+
+- Windows disk busy time no longer reads 0% for a while after the clock is set
+  back, or one spike after it is set forward.
+- Error codes are read straight after the call that failed, and calls that set
+  none (`getloadavg`, `localtime_r`, a `proc_listallpids` or `proc_pidinfo`
+  answer of 0) report `Malformed` instead of a stale or zero code.
+- FreeBSD `disk::io_totals()` asks again when a disk comes or goes during the
+  read, instead of failing once.
+- A Windows drive whose product string has no terminator no longer carries the
+  next fields into the drive's name, and only a cloud's fixed asset tag is kept
+  from the firmware table.
+- The message for a user without a home directory had stray spaces.
+- A very long CPU name, such as a crafted `model name` in a container's
+  `/proc/cpuinfo`, no longer takes seconds to minutes to clean: names are cut
+  to 256 bytes first. Real ones are at most 48.
+
+---
+
 ## [0.7.0] - 2026-11-11
 
 Optimisation: every reading measured against the crates people use for it, the
@@ -406,7 +460,8 @@ The scaffold and the plan. No functional code yet.
   `dev/ROADMAP.md`.
 - `tests/fixtures/` and `fuzz/` skeletons.
 
-[Unreleased]: https://github.com/jamesgober/sys-lib/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/jamesgober/sys-lib/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/jamesgober/sys-lib/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/jamesgober/sys-lib/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/jamesgober/sys-lib/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/jamesgober/sys-lib/compare/v0.5.0...v0.5.1

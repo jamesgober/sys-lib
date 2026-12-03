@@ -29,12 +29,12 @@ impl Kinfo {
     /// `sysctl {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid}`; a record of another
     /// size than the layout read here is `Malformed`.
     fn own(what: &'static str) -> Result<Kinfo> {
-        let mib = [
-            ffi::CTL_KERN,
-            ffi::KERN_PROC,
-            ffi::KERN_PROC_PID,
-            super::own_pid(),
-        ];
+        Kinfo::of(super::own_pid(), what)
+    }
+
+    /// [`Kinfo::own`] for process `pid`.
+    fn of(pid: c_int, what: &'static str) -> Result<Kinfo> {
+        let mib = [ffi::CTL_KERN, ffi::KERN_PROC, ffi::KERN_PROC_PID, pid];
         let mut buf = [0u8; ffi::KINFO_PROC_SIZE];
         let len = super::sysctl_raw(Key::Mib(&mib), Some(&mut buf))
             .map_err(|code| os_error(what, KINFO, code))?;
@@ -224,6 +224,14 @@ fn start_time(sec: i64, usec: i64) -> Option<SystemTime> {
     let sec = u64::try_from(sec).ok().filter(|&s| s > 0)?;
     let usec = u32::try_from(usec).ok().filter(|&u| u < 1_000_000)?;
     SystemTime::UNIX_EPOCH.checked_add(core::time::Duration::new(sec, usec * 1_000))
+}
+
+/// When process `pid` started, while it exists.
+#[cfg(feature = "guard")]
+pub(crate) fn process_started(pid: u32) -> Option<SystemTime> {
+    let pid = c_int::try_from(pid).ok().filter(|&p| p > 0)?;
+    let info = Kinfo::of(pid, "process start time").ok()?;
+    info.start().and_then(|(sec, usec)| start_time(sec, usec))
 }
 
 /// `ki_start`.

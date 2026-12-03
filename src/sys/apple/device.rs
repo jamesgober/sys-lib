@@ -18,13 +18,15 @@ fn platform_string(
     out: &mut [u8; ANCHOR_BUF],
     canonical: fn(&[u8], &mut [u8; ANCHOR_BUF]) -> Reading,
 ) -> Reading {
-    let Some(platform) = Io::service(c"IOPlatformExpertDevice") else {
-        return Reading::Absent;
-    };
     let Ok(key) = Cf::string("device identity", key) else {
         return Reading::Absent;
     };
-    let Some(value) = platform.property(&key) else {
+    // The root of the service plane is the platform device: a path lookup,
+    // where matching by class searches the registry (several times the cost).
+    let value = Io::at_path(c"IOService:/")
+        .and_then(|root| root.property(&key))
+        .or_else(|| Io::service(c"IOPlatformExpertDevice")?.property(&key));
+    let Some(value) = value else {
         return Reading::Absent;
     };
     let mut text = Raw::new();

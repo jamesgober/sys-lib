@@ -93,7 +93,7 @@ fn every_reading() {
 }
 
 #[test]
-fn test_no_reading_holds_a_descriptor() {
+fn test_attack_t12_no_reading_holds_a_descriptor() {
     // The first pass opens what std and the OS open once for a process (the
     // loader's libraries, std's random seed): those stay, and are not
     // sys-lib's. The second pass must open nothing that outlives it.

@@ -37,6 +37,7 @@ pub(crate) const O_NOFOLLOW: c_int = 0x0100;
 pub(crate) const EPERM: c_int = 1;
 pub(crate) const ENOENT: c_int = 2;
 pub(crate) const ENOMEM: c_int = 12;
+pub(crate) const EBUSY: c_int = 16;
 pub(crate) const EACCES: c_int = 13;
 pub(crate) const EINVAL: c_int = 22;
 /// `ERANGE`: a buffer was too small.
@@ -629,6 +630,7 @@ mod tests {
     #[test]
     fn test_ffi_freebsd_constants_match_libc() {
         assert_eq!(O_NOFOLLOW, libc::O_NOFOLLOW);
+        assert_eq!(EBUSY, libc::EBUSY);
         assert_eq!(
             (EPERM, ENOENT, ENOMEM, EACCES, EINVAL, ERANGE),
             (

@@ -55,6 +55,16 @@ struct ProcessorInfo {
 }
 
 impl ProcessorInfo {
+    /// Takes the array `host_processor_info` mapped.
+    ///
+    /// # Safety
+    ///
+    /// `addr` is null or `len` integers the kernel mapped into this task for
+    /// this code, which nothing else deallocates.
+    unsafe fn from_raw(addr: *mut c_int, len: u32) -> ProcessorInfo {
+        ProcessorInfo { addr, len }
+    }
+
     fn as_slice(&self) -> &[c_int] {
         if self.addr.is_null() {
             return &[];
@@ -109,7 +119,9 @@ fn load_info() -> Result<(ProcessorInfo, usize)> {
     if kr != ffi::KERN_SUCCESS {
         return Err(kern_error(WHAT, "host_processor_info", kr));
     }
-    Ok((ProcessorInfo { addr, len }, cpus as usize))
+    // SAFETY: on success the kernel mapped `len` integers at `addr` for this code.
+    let info = unsafe { ProcessorInfo::from_raw(addr, len) };
+    Ok((info, cpus as usize))
 }
 
 /// The sum of every core's counters in the flat array (`CPU_STATE_MAX` ticks
@@ -178,11 +190,7 @@ pub(crate) fn load() -> Result<Option<Load>> {
     let n = unsafe { ffi::getloadavg(avg.as_mut_ptr(), 3) };
     match n {
         3 => Ok(Some(Load::new(avg[0] as f32, avg[1] as f32, avg[2] as f32))),
-        n if n < 0 => Err(super::os_error(
-            "load average",
-            "getloadavg",
-            super::last_errno(),
-        )),
+        // -1 sets no errno (POSIX), so there is no code to report.
         _ => Err(Error::Malformed {
             what: "load average",
             source: "getloadavg",

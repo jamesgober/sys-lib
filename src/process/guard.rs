@@ -165,9 +165,9 @@ pub struct GuardBuilder {
 impl GuardBuilder {
     /// The directory for the lock and pid files. The default depends only on
     /// the user (see [`guard`]); a database should pass its data directory.
-    /// Created owner-only (0700) on Unix when missing; on Windows it inherits
-    /// its parent's permissions, so choose a parent other users cannot write
-    /// to (not `C:\ProgramData` itself).
+    /// Created for this user alone when missing (mode 0700 on Unix; on
+    /// Windows an access list for this account, `SYSTEM`, and
+    /// `Administrators`), and refused when other users can change it.
     #[must_use]
     pub fn lock_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.lock_dir = Some(dir.into());
@@ -423,7 +423,7 @@ fn lock_file(dir: &Path, lock_path: &Path, pid_path: &Path) -> Result<File> {
             Ok(()) => {}
             Err(fs::TryLockError::WouldBlock) => {
                 return Err(Error::AlreadyRunning {
-                    pid: read_pid(pid_path),
+                    pid: holder_pid(pid_path),
                     lock_file: lock_path.to_path_buf(),
                 });
             }
@@ -481,7 +481,7 @@ fn default_dir(name: &str) -> Result<PathBuf> {
                 Path::new(name),
                 io::ErrorKind::NotFound,
                 &format!(
-                    "user {uid} has no home directory in the account database for the default lock;                      pass lock_dir"
+                    "user {uid} has no home directory in the account database for the default lock; pass lock_dir"
                 ),
             )
         })?;
@@ -523,7 +523,9 @@ fn runtime_dir(name: &str) -> Result<PathBuf> {
     let app = path_lib::App::new(name)
         .map_err(|e| unavailable(Path::new(name), io::ErrorKind::InvalidInput, &e.to_string()))?;
     let dir = app.dir(path_lib::Kind::Runtime).to_path_buf();
-    app.ensure(path_lib::Kind::Runtime).map_err(|e| {
+    // Private: on Windows a directory under one that other accounts can
+    // write to would otherwise inherit their rights.
+    app.ensure_private(path_lib::Kind::Runtime).map_err(|e| {
         unavailable(
             &dir,
             io::ErrorKind::Other,
@@ -533,20 +535,27 @@ fn runtime_dir(name: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// Creates a missing lock directory for this user alone: mode 0700 on Unix,
+/// a protected access list for this account, `SYSTEM`, and `Administrators`
+/// on Windows.
 fn create_owner_only(dir: &Path) -> Result<()> {
     if fs::symlink_metadata(dir).is_ok() {
         return Ok(());
     }
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder
-        .create(dir)
-        .map_err(|e| unavailable(dir, e.kind(), &format!("it cannot be created: {e}")))
+    #[cfg(windows)]
+    let created = sys::create_private_dir(dir);
+    #[cfg(not(windows))]
+    let created = {
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(dir)
+    };
+    created.map_err(|e| unavailable(dir, e.kind(), &format!("it cannot be created: {e}")))
 }
 
 /// The lock directory must be a real, owner-only directory (threat T9).
@@ -593,6 +602,18 @@ fn check_dir(dir: &Path) -> Result<()> {
                 dir,
                 io::ErrorKind::InvalidInput,
                 "it is a junction or link; use the real directory",
+            ));
+        }
+        // The Windows counterpart of the mode and owner checks: owned by this
+        // account (or SYSTEM, or Administrators), and no other account may
+        // create, change, or delete anything in it.
+        if let Err(e) = path_lib::check_owner(dir, path_lib::Others::MayRead) {
+            return Err(unavailable(
+                dir,
+                io::ErrorKind::PermissionDenied,
+                &format!(
+                    "other accounts could replace the lock file ({e}); use a directory only this account can change"
+                ),
             ));
         }
     }
@@ -663,7 +684,45 @@ fn open_lock_file(dir: &Path, path: &Path) -> Result<File> {
     Ok(file)
 }
 
-/// The other copy's pid from its pid file, read strictly (at most 128 bytes).
+/// The pid of the copy holding the lock, when its pid file names a running
+/// process that started before the file was written. Anything else (the
+/// holder has locked but not yet written its pid, a pid file left by an
+/// earlier run, a pid since reused) is retried briefly, then `None`: a pid
+/// never names a process that cannot be the holder (D-112).
+fn holder_pid(path: &Path) -> Option<u32> {
+    for attempt in 0..PID_READS {
+        if attempt > 0 {
+            std::thread::sleep(PID_RETRY);
+        }
+        if let Some(pid) = read_pid(path).filter(|&pid| names_holder(path, pid)) {
+            return Some(pid);
+        }
+    }
+    None
+}
+
+/// How many times [`holder_pid`] reads the pid file, [`PID_RETRY`] apart.
+const PID_READS: u32 = 5;
+const PID_RETRY: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// Whether `pid`, read from the pid file at `path`, can be the lock holder:
+/// running, and started no later than the file was written (a file left by
+/// an earlier run that happens to name this process fails the second test).
+fn names_holder(path: &Path, pid: u32) -> bool {
+    let (Some(started), Ok(written)) = (
+        sys::process_started(pid),
+        fs::metadata(path).and_then(|m| m.modified()),
+    ) else {
+        return false;
+    };
+    // Start times on Linux are reckoned from a boot time in whole seconds, and
+    // some filesystems keep modification times to 2 s.
+    started <= written + PID_CLOCK_SLACK
+}
+
+const PID_CLOCK_SLACK: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The pid in a pid file, read strictly (at most 128 bytes).
 fn read_pid(path: &Path) -> Option<u32> {
     let mut data = Vec::with_capacity(pid_file::MAX_BYTES + 1);
     File::open(path)
@@ -879,7 +938,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn test_guard_lock_path_is_symlink_refuses() {
+    fn test_attack_t9_symlinked_lock_file_is_refused() {
         // E-64, T9: a symlink planted at the lock path.
         let dir = temp_dir("symlink");
         create_owner_only(&dir).unwrap();
@@ -897,7 +956,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn test_guard_world_writable_dir_refuses() {
+    fn test_attack_t9_writable_lock_dir_is_refused() {
         // E-64, T9: a directory other users can write to.
         use std::os::unix::fs::PermissionsExt;
         let dir = temp_dir("writable");
@@ -915,7 +974,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn test_guard_symlinked_dir_refuses() {
+    fn test_attack_t9_symlinked_lock_dir_is_refused() {
         let dir = temp_dir("dirlink");
         let real = temp_dir("dirlink-real");
         create_owner_only(&real).unwrap();
@@ -928,6 +987,72 @@ mod tests {
         assert!(e.to_string().contains("symbolic link"), "{e}");
         let _ = fs::remove_file(&dir);
         let _ = fs::remove_dir_all(&real);
+    }
+
+    #[test]
+    fn test_attack_t9_pid_names_only_a_process_that_can_hold_the_lock() {
+        // The pid in AlreadyRunning is checked before it is reported.
+        let dir = temp_dir("pid-hint");
+        let build = || {
+            Guard::builder("h")
+                .lock_dir(&dir)
+                .keep_umask()
+                .open_files_target(0)
+                .open_files_minimum(0)
+                .build()
+        };
+        let held = build().unwrap();
+        let pid_file = dir.join("h.pid");
+        let refused_pid = || match build() {
+            Err(Error::AlreadyRunning { pid, .. }) => pid,
+            other => panic!("expected AlreadyRunning, got {other:?}"),
+        };
+        // The holder's own pid file: named.
+        assert_eq!(refused_pid(), Some(std::process::id()));
+        // A pid no process can have (above Linux's PID_MAX_LIMIT, odd for
+        // Windows, past the BSD and macOS maximum): not named.
+        fs::write(&pid_file, b"4194305\n").unwrap();
+        assert_eq!(refused_pid(), None);
+        // A running process (this one) that started after the file was
+        // written, as when a pid is reused: not named.
+        fs::write(&pid_file, format!("{}\n", std::process::id())).unwrap();
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        File::options()
+            .write(true)
+            .open(&pid_file)
+            .unwrap()
+            .set_modified(hour_ago)
+            .unwrap();
+        assert_eq!(refused_pid(), None);
+        drop(held);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_attack_t9_windows_lock_dir_is_private_and_checked() {
+        // Under ProgramData, where every user may create folders and a
+        // new folder inherits that, a plain directory is refused, and the one
+        // the guard creates is private.
+        let base = std::env::var_os("ProgramData")
+            .map_or_else(|| PathBuf::from(r"C:\ProgramData"), PathBuf::from)
+            .join(format!("sys-lib-guard-acl-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let plain = base.join("plain");
+        fs::create_dir_all(&plain).unwrap();
+        let refused = check_dir(&plain);
+        let created = base.join("created");
+        create_owner_only(&created).unwrap();
+        let private = path_lib::check_owner(&created, path_lib::Others::NoAccess);
+        let checked = check_dir(&created);
+        let _ = fs::remove_dir_all(&base);
+        assert!(
+            matches!(&refused, Err(Error::RunDirUnavailable { source, .. })
+                if source.kind() == io::ErrorKind::PermissionDenied),
+            "{refused:?}"
+        );
+        private.unwrap();
+        checked.unwrap();
     }
 
     #[test]

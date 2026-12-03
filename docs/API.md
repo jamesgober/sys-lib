@@ -94,11 +94,11 @@ Costs are estimates (marked [est.]) until they are measured in `0.7.0`; measured
 
 ```toml
 [dependencies]
-sys = { package = "sys-lib", version = "0.4" }
+sys = { package = "sys-lib", version = "0.8" }
 # Without instance info and the process guard (no dependencies at all):
-# sys = { package = "sys-lib", version = "0.4", default-features = false }
+# sys = { package = "sys-lib", version = "0.8", default-features = false }
 # With device identity (from 0.5):
-# sys = { package = "sys-lib", version = "0.7", features = ["device-id"] }
+# sys = { package = "sys-lib", version = "0.8", features = ["device-id"] }
 ```
 
 The package is `sys-lib` on crates.io (`sys` and `system` were taken). Cargo's rename makes it `sys` in your code, so every file writes `sys::os::name()` with no import line. Without the rename (`sys-lib = "0.4"`), add `use sys_lib as sys;` at the top of a file and the code is the same.
@@ -918,7 +918,7 @@ What the guard does, in order:
 | Step | Linux and macOS | Windows |
 |---|---|---|
 | 1. open-file limit, checked | `OpenFilesTooLow` if the hard `RLIMIT_NOFILE` is below the minimum, before anything else, so a refusal changes nothing (a second copy started under a low limit gets this error, not `AlreadyRunning`) | not applicable |
-| 2. lock directory | the default (above), or an explicit `lock_dir`, created with mode 0700 if missing; refused if it is a symlink, group- or world-writable, owned by another user, or on a network filesystem (`nfs`, `cifs`, `smb2`, `fuse.sshfs`, WSL's `drvfs` and `9p`) unless `allow_network_lock(true)` | refused if it is a reparse point or on a remote drive unless allowed; a missing directory inherits its parent's permissions, and ownership is not checked, so choose a parent other users cannot write to (not `C:\ProgramData` itself) |
+| 2. lock directory | the default (above), or an explicit `lock_dir`, created with mode 0700 if missing; refused if it is a symlink, group- or world-writable, owned by another user, or on a network filesystem (`nfs`, `cifs`, `smb2`, `fuse.sshfs`, WSL's `drvfs` and `9p`) unless `allow_network_lock(true)` | refused if it is a reparse point or on a remote drive unless allowed; a missing directory is created with an access list for this account, `SYSTEM`, and `Administrators` alone, and a directory another account can change (one under `C:\ProgramData`, say) is refused (D-113) |
 | 3. single-instance lock | `<dir>/<name>.lock` opened with `O_NOFOLLOW`, then checked (the opened file must be the one inspected, by device and inode, and owned by this user), locked with `File::try_lock`, then checked again, so a file deleted or replaced between the open and the lock is never the one held (three tries); the OS releases the lock when the process dies, even after `kill -9` | the same file, `File::try_lock`, reparse points refused, opened without delete sharing, so the held file cannot be deleted or renamed |
 | 4. pid file | `<dir>/<name>.pid` written after the lock is held, with `path_lib::write_atomic` | same (the locked file cannot be read by another process, so the pid lives beside it) |
 | 5. open-file limit, raised | soft limit raised to the target, capped at the hard limit, on Linux at `/proc/sys/fs/nr_open`, and on macOS at `kern.maxfilesperproc` | not applicable (no per-process descriptor count for sockets); reported as unlimited |
@@ -930,7 +930,7 @@ Errors, each saying what to do:
 
 | Error | When | The message tells the operator |
 |---|---|---|
-| `AlreadyRunning { pid, lock_file }` | another copy holds the lock | the lock file, and the pid when the pid file is readable: a hint to check, not proof (just after a copy starts the file can still hold the previous run's pid, which may since belong to another program) |
+| `AlreadyRunning { pid, lock_file }` | another copy holds the lock | the lock file, and the pid when the pid file names a running process that started before the file was written; otherwise `None`. Still a hint to check, not proof: a program that forks after the guard leaves its parent's pid behind (D-112) |
 | `RunDirUnavailable { path, source }` | the directory cannot be created or written, is a symlink, is writable by others, or is on a network filesystem | the path, the reason, and the fix (`chmod 700`, a local directory, `allow_network_lock`) |
 | `OpenFilesTooLow { have, need }` | the hard limit is below the minimum | what to raise: `LimitNOFILE=` in the systemd unit, `ulimit -Hn`, or launchd's limits |
 | `InvalidInput` | the name failed validation | the rule |

@@ -133,19 +133,17 @@ unsafe impl super::Plain for ffi::ProcBsdinfo {}
 /// flavour's struct.
 #[cfg(target_os = "macos")]
 fn pid_info<T: super::Plain>(what: &'static str, flavor: c_int) -> Result<T> {
+    pid_info_of(super::own_pid(), what, flavor)
+}
+
+/// [`pid_info`] for process `pid`.
+#[cfg(target_os = "macos")]
+fn pid_info_of<T: super::Plain>(pid: c_int, what: &'static str, flavor: c_int) -> Result<T> {
     let mut info = T::default();
     let size = c_int::try_from(core::mem::size_of::<T>()).unwrap_or(c_int::MAX);
     // SAFETY: `info` is `size` writable bytes; the kernel writes at most
     // `size`, and `Plain` makes any bytes it writes a valid `T`.
-    let n = unsafe {
-        ffi::proc_pidinfo(
-            super::own_pid(),
-            flavor,
-            0,
-            (&raw mut info).cast::<c_void>(),
-            size,
-        )
-    };
+    let n = unsafe { ffi::proc_pidinfo(pid, flavor, 0, (&raw mut info).cast::<c_void>(), size) };
     if n <= 0 {
         return Err(os_error(what, "proc_pidinfo", last_errno()));
     }
@@ -221,10 +219,19 @@ pub(crate) fn open_files() -> Result<usize> {
         // SAFETY: a null buffer asks for the size the list may need.
         let need =
             unsafe { ffi::proc_pidinfo(pid, ffi::PROC_PIDLISTFDS, 0, core::ptr::null_mut(), 0) };
-        let need = usize::try_from(need)
-            .ok()
-            .filter(|&n| n > 0)
-            .ok_or_else(|| os_error(WHAT, "proc_pidinfo", last_errno()))?;
+        let code = last_errno();
+        let need = match usize::try_from(need) {
+            Ok(n) if n > 0 => n,
+            // 0 sets no errno: there is no code to report.
+            Ok(_) => {
+                return Err(Error::Malformed {
+                    what: WHAT,
+                    source: "proc_pidinfo",
+                    line: None,
+                });
+            }
+            Err(_) => return Err(os_error(WHAT, "proc_pidinfo", code)),
+        };
         let entries = need.div_ceil(ENTRY);
         let buf: &mut [u64] = if entries <= FD_STACK {
             &mut stack
@@ -300,6 +307,21 @@ pub(crate) fn started_at() -> Result<SystemTime> {
         source: "proc_pidinfo",
         line: None,
     })
+}
+
+/// When process `pid` started, while it exists and this user may read it.
+#[cfg(all(target_os = "macos", feature = "guard"))]
+pub(crate) fn process_started(pid: u32) -> Option<SystemTime> {
+    let pid = c_int::try_from(pid).ok().filter(|&p| p > 0)?;
+    let info: ffi::ProcBsdinfo =
+        pid_info_of(pid, "process start time", ffi::PROC_PIDTBSDINFO).ok()?;
+    start_time(info.start_tvsec, info.start_tvusec)
+}
+
+/// libproc is not public on iOS.
+#[cfg(all(not(target_os = "macos"), feature = "guard"))]
+pub(crate) fn process_started(_pid: u32) -> Option<SystemTime> {
+    None
 }
 
 /// libproc is not public on iOS.

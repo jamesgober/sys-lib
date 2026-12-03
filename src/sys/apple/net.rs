@@ -390,16 +390,20 @@ fn dynamic_store() -> Option<Vec<u8>> {
     // SAFETY: `name` is a live `CFString`; a null allocator is the default one,
     // and the callback and context are optional. The result, if any, carries
     // one reference.
-    let store = Cf::new(unsafe {
+    let store = unsafe {
         ffi::SCDynamicStoreCreate(
             core::ptr::null(),
             name.raw(),
             core::ptr::null(),
             core::ptr::null_mut(),
         )
-    })?;
+    };
+    // SAFETY: a Create-rule result: null or one reference.
+    let store = unsafe { Cf::new(store) }?;
     // SAFETY: both are live objects. The result, if any, carries one reference.
-    let value = Cf::new(unsafe { ffi::SCDynamicStoreCopyValue(store.raw(), key.raw()) })?;
+    let value = unsafe { ffi::SCDynamicStoreCopyValue(store.raw(), key.raw()) };
+    // SAFETY: a Copy-rule result: null or one reference.
+    let value = unsafe { Cf::new(value) }?;
     let value = value.get();
     let mut text = Vec::new();
     each_word(value.value(&servers), |server| {

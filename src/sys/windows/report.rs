@@ -15,7 +15,7 @@ use std::{
 };
 
 use super::{
-    Key, Owned,
+    Key, LocalMemory, Owned,
     cpu::power_info,
     detect::firmware_kind,
     disk::{MAX_DRIVES, MISSES, drive_path},
@@ -139,7 +139,21 @@ fn product_of(bytes: &[u8]) -> Option<String> {
     if at < size_of::<ffi::StorageDeviceDescriptor>() - 1 {
         return None;
     }
-    let rest = bytes.get(at..)?;
+    // The string ends at its NUL, and never past the next string the
+    // descriptor names: a driver that leaves out the NUL must not carry the
+    // revision or the serial number into the name.
+    let next = [
+        ffi::sdd::VENDOR_ID_OFFSET,
+        ffi::sdd::PRODUCT_REVISION_OFFSET,
+        ffi::sdd::SERIAL_NUMBER_OFFSET,
+    ]
+    .into_iter()
+    .filter_map(|field| u32_at(bytes, field))
+    .map(|o| o as usize)
+    .filter(|&o| o > at)
+    .min()
+    .unwrap_or(usize::MAX);
+    let rest = bytes.get(at..next.min(bytes.len()))?;
     let end = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
     let text: String = rest[..end.min(64)]
         .iter()
@@ -440,16 +454,6 @@ fn power_api() -> Option<&'static PowerApi> {
         })
     })
     .as_ref()
-}
-
-/// Memory from `LocalAlloc`, freed on drop.
-struct LocalMemory(*mut c_void);
-
-impl Drop for LocalMemory {
-    fn drop(&mut self) {
-        // SAFETY: the OS allocated the memory with LocalAlloc; it is freed once.
-        unsafe { ffi::LocalFree(self.0) };
-    }
 }
 
 /// The `PERSONALITY` value of a plan based on High performance
@@ -1141,6 +1145,11 @@ mod tests {
         assert_eq!(product_of(&[]), None);
         let long = with(40, &[b'A'; 100]);
         assert_eq!(product_of(&long).map(|s| s.len()), Some(64));
+        // No NUL after the product: it still ends where the serial begins.
+        let mut unterminated = with(40, b"Model XSERIAL123\0");
+        let serial = ffi::sdd::SERIAL_NUMBER_OFFSET;
+        unterminated[serial..serial + 4].copy_from_slice(&47u32.to_ne_bytes());
+        assert_eq!(product_of(&unterminated).as_deref(), Some("Model X"));
         assert_eq!(drive_name(3, Some("X")), "X (PhysicalDrive3)");
         assert_eq!(drive_name(0, None), "PhysicalDrive0");
     }

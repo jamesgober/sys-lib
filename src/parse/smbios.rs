@@ -501,7 +501,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn test_smbios_hostile_tables_stop_cleanly() {
+    fn test_attack_t15_hostile_smbios_tables_stop_cleanly() {
         // T15: lengths past the end, too short, no terminator, huge counts.
         assert_eq!(structures(&[]).count(), 0);
         assert_eq!(structures(&[1, 200, 0, 0]).count(), 0);

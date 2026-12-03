@@ -391,6 +391,44 @@ layout!(TokenElevation, size = 4, align = 4);
 pub(crate) const TOKEN_ELEVATION_CLASS: i32 = 20;
 /// `TOKEN_QUERY` access right (winnt.h).
 pub(crate) const TOKEN_QUERY: u32 = 0x0008;
+/// `TOKEN_INFORMATION_CLASS::TokenUser` (winnt.h).
+pub(crate) const TOKEN_USER_CLASS: i32 = 1;
+
+/// `SID_AND_ATTRIBUTES` (winnt.h), the body of `TOKEN_USER`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SidAndAttributes {
+    pub(crate) sid: *mut c_void,
+    pub(crate) attributes: u32,
+}
+#[cfg(target_pointer_width = "64")]
+layout!(SidAndAttributes, size = 16, align = 8);
+#[cfg(target_pointer_width = "32")]
+layout!(SidAndAttributes, size = 8, align = 4);
+
+/// `SECURITY_ATTRIBUTES` (minwinbase.h).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SecurityAttributes {
+    pub(crate) length: u32,
+    pub(crate) security_descriptor: *mut c_void,
+    pub(crate) inherit_handle: Bool,
+}
+#[cfg(target_pointer_width = "64")]
+layout!(SecurityAttributes, size = 24, align = 8);
+#[cfg(target_pointer_width = "32")]
+layout!(SecurityAttributes, size = 12, align = 4);
+
+/// `SDDL_REVISION_1` (sddl.h).
+pub(crate) const SDDL_REVISION_1: u32 = 1;
+/// `ERROR_ALREADY_EXISTS` (winerror.h).
+pub(crate) const ERROR_ALREADY_EXISTS: u32 = 183;
+/// `PROCESS_QUERY_LIMITED_INFORMATION` access right (winnt.h).
+pub(crate) const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+/// `SYNCHRONIZE` access right (winnt.h): wait on the process.
+pub(crate) const PROCESS_SYNCHRONIZE: u32 = 0x0010_0000;
+/// `WAIT_TIMEOUT` (winerror.h): the object is not signalled.
+pub(crate) const WAIT_TIMEOUT: u32 = 0x102;
 
 /// `STORAGE_PROPERTY_QUERY` (winioctl.h).
 #[repr(C)]
@@ -447,6 +485,8 @@ layout!(StorageDeviceDescriptor, size = 40, align = 4);
 pub(crate) mod sdd {
     pub(crate) const VENDOR_ID_OFFSET: usize = 12;
     pub(crate) const PRODUCT_ID_OFFSET: usize = 16;
+    pub(crate) const PRODUCT_REVISION_OFFSET: usize = 20;
+    pub(crate) const SERIAL_NUMBER_OFFSET: usize = 24;
     pub(crate) const BUS_TYPE: usize = 28;
 }
 
@@ -1217,6 +1257,11 @@ dll!("kernel32.dll" {
     ) -> Bool;
     // handleapi.h
     pub(crate) fn CloseHandle(handle: Handle) -> Bool;
+    // fileapi.h
+    pub(crate) fn CreateDirectoryW(path: *const u16, attributes: *const SecurityAttributes) -> Bool;
+    // processthreadsapi.h, synchapi.h
+    pub(crate) fn OpenProcess(access: u32, inherit: Bool, process_id: u32) -> Handle;
+    pub(crate) fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
     // timezoneapi.h
     pub(crate) fn GetDynamicTimeZoneInformation(info: *mut DynamicTimeZoneInformation) -> u32;
     // winnls.h
@@ -1261,6 +1306,14 @@ dll!("advapi32.dll" {
     ) -> Bool;
     // winbase.h
     pub(crate) fn GetUserNameW(buffer: *mut u16, size: *mut u32) -> Bool;
+    // sddl.h
+    pub(crate) fn ConvertSidToStringSidW(sid: *mut c_void, string: *mut *mut u16) -> Bool;
+    pub(crate) fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        sddl: *const u16,
+        revision: u32,
+        descriptor: *mut *mut c_void,
+        length: *mut u32,
+    ) -> Bool;
     pub(crate) fn LookupPrivilegeValueW(system: *const u16, name: *const u16, luid: *mut Luid) -> Bool;
 });
 
@@ -1388,6 +1441,10 @@ mod tests {
     use super::*;
 
     same_layout!(FileTime, f::FILETIME, low => dwLowDateTime, high => dwHighDateTime);
+    same_layout!(SidAndAttributes, sec::SID_AND_ATTRIBUTES, sid => Sid, attributes => Attributes);
+    same_layout!(SecurityAttributes, sec::SECURITY_ATTRIBUTES,
+        length => nLength, security_descriptor => lpSecurityDescriptor,
+        inherit_handle => bInheritHandle);
     same_layout!(MemoryStatusEx, si::MEMORYSTATUSEX,
         length => dwLength, memory_load => dwMemoryLoad, total_phys => ullTotalPhys,
         avail_phys => ullAvailPhys, total_page_file => ullTotalPageFile,
@@ -1612,6 +1669,8 @@ mod tests {
         type D = io::STORAGE_DEVICE_DESCRIPTOR;
         assert!(offset_of!(D, VendorIdOffset) == sdd::VENDOR_ID_OFFSET);
         assert!(offset_of!(D, ProductIdOffset) == sdd::PRODUCT_ID_OFFSET);
+        assert!(offset_of!(D, ProductRevisionOffset) == sdd::PRODUCT_REVISION_OFFSET);
+        assert!(offset_of!(D, SerialNumberOffset) == sdd::SERIAL_NUMBER_OFFSET);
         assert!(offset_of!(D, BusType) == sdd::BUS_TYPE);
         type T = io::STORAGE_TEMPERATURE_DATA_DESCRIPTOR;
         assert!(offset_of!(T, CriticalTemperature) == temperature::CRITICAL);
@@ -1725,6 +1784,12 @@ mod tests {
         assert!(TH32CS_SNAPTHREAD == th::TH32CS_SNAPTHREAD);
         assert!(TOKEN_ELEVATION_CLASS == sec::TokenElevation);
         assert!(TOKEN_QUERY == sec::TOKEN_QUERY);
+        assert!(TOKEN_USER_CLASS == sec::TokenUser);
+        assert!(SDDL_REVISION_1 == sec::Authorization::SDDL_REVISION_1);
+        assert!(ERROR_ALREADY_EXISTS == f::ERROR_ALREADY_EXISTS);
+        assert!(PROCESS_QUERY_LIMITED_INFORMATION == thr::PROCESS_QUERY_LIMITED_INFORMATION);
+        assert!(PROCESS_SYNCHRONIZE == thr::PROCESS_SYNCHRONIZE);
+        assert!(WAIT_TIMEOUT == f::WAIT_TIMEOUT);
         assert!(
             FILE_ATTRIBUTE_REPARSE_POINT
                 == windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT

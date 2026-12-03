@@ -17,7 +17,13 @@ impl Cf {
     /// Takes the one reference a Create or Copy function returned; null is `None`.
     /// The owner is made only for a real object: `then_some` would make one for
     /// null too and drop it, which is `CFRelease(NULL)`, a crash.
-    pub(super) fn new(object: ffi::CfRef) -> Option<Cf> {
+    ///
+    /// # Safety
+    ///
+    /// `object` is null or a reference this code owns and nothing else
+    /// releases (the Create and Copy rules). A Get-rule reference here would
+    /// be released twice.
+    pub(super) unsafe fn new(object: ffi::CfRef) -> Option<Cf> {
         if object.is_null() {
             None
         } else {
@@ -39,7 +45,8 @@ impl Cf {
                 0,
             )
         };
-        Cf::new(object).ok_or_else(|| kern_error(what, "CFStringCreateWithBytes", 0))
+        // SAFETY: a Create-rule result: null or one reference.
+        unsafe { Cf::new(object) }.ok_or_else(|| kern_error(what, "CFStringCreateWithBytes", 0))
     }
 
     /// The reference, for a call that only reads it.
@@ -57,7 +64,12 @@ impl Cf {
 
     /// A reference the Get rule lends out of this object: CoreFoundation keeps
     /// it alive as long as `self`, and null is `None`.
-    pub(super) fn lent(&self, object: ffi::CfRef) -> Option<Ref<'_>> {
+    ///
+    /// # Safety
+    ///
+    /// `object` is null or a reference a Get function returned from `self`,
+    /// which `self` keeps alive.
+    pub(super) unsafe fn lent(&self, object: ffi::CfRef) -> Option<Ref<'_>> {
         (!object.is_null()).then_some(Ref {
             object,
             owner: PhantomData,
@@ -206,13 +218,22 @@ pub(super) struct Io(pub(super) ffi::IoObject);
 impl Io {
     /// Takes an object an IOKit call returned; 0 is `None`, and nothing is
     /// released for it (see `Cf::new`).
-    pub(super) fn new(object: ffi::IoObject) -> Option<Io> {
+    ///
+    /// # Safety
+    ///
+    /// `object` is 0 or an object this code owns and nothing else releases.
+    pub(super) unsafe fn new(object: ffi::IoObject) -> Option<Io> {
         if object == 0 { None } else { Some(Io(object)) }
     }
 
     /// The service a matching dictionary finds. The dictionary's one reference
-    /// is consumed on every path, so `matching` must not be used again.
-    pub(super) fn matching(matching: ffi::CfRef) -> Option<Io> {
+    /// is consumed on every path.
+    ///
+    /// # Safety
+    ///
+    /// `matching` is null or a matching dictionary with one reference this
+    /// code owns, not used again after the call.
+    pub(super) unsafe fn matching(matching: ffi::CfRef) -> Option<Io> {
         if matching.is_null() {
             return None;
         }
@@ -220,7 +241,8 @@ impl Io {
         // consumes; the object returned, if any, is owned by the result.
         let service =
             unsafe { ffi::IOServiceGetMatchingService(ffi::IO_MAIN_PORT_DEFAULT, matching) };
-        Io::new(service)
+        // SAFETY: the call returns 0 or a service this code owns.
+        unsafe { Io::new(service) }
     }
 
     /// The first service of an IOKit class.
@@ -228,7 +250,8 @@ impl Io {
         // SAFETY: the class name is NUL-terminated. The dictionary returned
         // carries one reference, which `matching` consumes.
         let matching = unsafe { ffi::IOServiceMatching(class.as_ptr()) };
-        Io::matching(matching)
+        // SAFETY: the dictionary just returned, used nowhere else.
+        unsafe { Io::matching(matching) }
     }
 
     /// The registry entry at `path` (`IODeviceTree:/chosen`).
@@ -237,7 +260,8 @@ impl Io {
         // owned by the result.
         let entry =
             unsafe { ffi::IORegistryEntryFromPath(ffi::IO_MAIN_PORT_DEFAULT, path.as_ptr()) };
-        Io::new(entry)
+        // SAFETY: the call returns 0 or an entry this code owns.
+        unsafe { Io::new(entry) }
     }
 
     /// The BSD device's media (`disk3s1`).
@@ -246,7 +270,8 @@ impl Io {
         // one reference, which `matching` consumes.
         let matching =
             unsafe { ffi::IOBSDNameMatching(ffi::IO_MAIN_PORT_DEFAULT, 0, name.as_ptr()) };
-        Io::matching(matching)
+        // SAFETY: the dictionary just returned, used nowhere else.
+        unsafe { Io::matching(matching) }
     }
 
     /// A copy of a property of this registry entry.
@@ -254,9 +279,11 @@ impl Io {
         // SAFETY: `self.0` is a live registry entry and `key` a live `CFString`;
         // the null allocator is the default one. The result, if any, carries
         // one reference, owned by the returned value.
-        Cf::new(unsafe {
+        let object = unsafe {
             ffi::IORegistryEntryCreateCFProperty(self.0, key.raw(), core::ptr::null(), 0)
-        })
+        };
+        // SAFETY: a Create-rule result: null or one reference.
+        unsafe { Cf::new(object) }
     }
 
     /// Calls `f` with each service of an IOKit class (its subclasses
@@ -286,13 +313,16 @@ impl Io {
         if kr != ffi::KERN_SUCCESS {
             return Err(kern_error(what, "IOServiceGetMatchingServices", kr));
         }
-        let Some(iterator) = Io::new(iterator) else {
+        // SAFETY: on success the call returned 0 or an iterator this code owns.
+        let Some(iterator) = (unsafe { Io::new(iterator) }) else {
             return Ok(());
         };
         for n in 0..=max {
             // SAFETY: `iterator` is a live iterator this function owns; the
             // object returned, if any, is owned by `service`.
-            let Some(service) = Io::new(unsafe { ffi::IOIteratorNext(iterator.0) }) else {
+            let next = unsafe { ffi::IOIteratorNext(iterator.0) };
+            // SAFETY: the iterator returns 0 or an object this code now owns.
+            let Some(service) = (unsafe { Io::new(next) }) else {
                 return Ok(());
             };
             if n == max {
@@ -328,7 +358,8 @@ impl Io {
         let kr = unsafe {
             ffi::IORegistryEntryGetParentEntry(self.0, c"IOService".as_ptr(), &raw mut parent)
         };
-        let parent = Io::new(parent)?;
+        // SAFETY: the call leaves 0 or a parent this code owns.
+        let parent = unsafe { Io::new(parent) }?;
         (kr == ffi::KERN_SUCCESS).then_some(parent)
     }
 
@@ -339,7 +370,8 @@ impl Io {
         let kr = unsafe {
             ffi::IORegistryEntryGetChildEntry(self.0, c"IOService".as_ptr(), &raw mut child)
         };
-        let child = Io::new(child)?;
+        // SAFETY: the call leaves 0 or a child this code owns.
+        let child = unsafe { Io::new(child) }?;
         (kr == ffi::KERN_SUCCESS).then_some(child)
     }
 }
@@ -359,8 +391,10 @@ mod tests {
     fn test_iokit_null_is_none_and_never_released() {
         // A property a registry entry does not have comes back null: before the
         // fix, taking it released NULL and CoreFoundation stopped the process.
-        assert!(Cf::new(core::ptr::null()).is_none());
-        assert!(Io::new(0).is_none());
+        // SAFETY: null and 0 are never released.
+        assert!(unsafe { Cf::new(core::ptr::null()) }.is_none());
+        // SAFETY: as above.
+        assert!(unsafe { Io::new(0) }.is_none());
         let platform = Io::service(c"IOPlatformExpertDevice").unwrap();
         let missing = Cf::string("test", "sys-lib: no such property").unwrap();
         assert!(platform.property(&missing).is_none());

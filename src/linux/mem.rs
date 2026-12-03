@@ -153,8 +153,16 @@ pub(crate) fn read(
             .map(|c| c.saturating_sub(stat_value(root, &p.stat, b"inactive_file").unwrap_or(0)));
         raw.limit = Some(MemoryLimit {
             hard: Bytes::new(hard),
-            soft: bytes_file(root, &p.soft).map(Bytes::new),
-            swap: tightest(root, &p.swap_max).map(Bytes::new),
+            soft: want
+                .detail
+                .then(|| bytes_file(root, &p.soft))
+                .flatten()
+                .map(Bytes::new),
+            swap: want
+                .detail
+                .then(|| tightest(root, &p.swap_max))
+                .flatten()
+                .map(Bytes::new),
             source: LimitSource::Cgroup2,
         });
         raw.limited_used = used;
@@ -169,9 +177,16 @@ pub(crate) fn read(
             .map(|c| {
                 c.saturating_sub(stat_value(root, &p.stat, b"total_inactive_file").unwrap_or(0))
             });
-        let soft = bytes_file(root, &p.soft).filter(|&v| v < V1_UNLIMITED);
+        let soft = want
+            .detail
+            .then(|| bytes_file(root, &p.soft))
+            .flatten()
+            .filter(|&v| v < V1_UNLIMITED);
         // memory.memsw is memory plus swap; the swap share is the difference.
-        let swap = bytes_file(root, &p.memsw)
+        let swap = want
+            .detail
+            .then(|| bytes_file(root, &p.memsw))
+            .flatten()
             .filter(|&v| v < V1_UNLIMITED)
             .map(|memsw| memsw.saturating_sub(hard));
         raw.limit = Some(MemoryLimit {
@@ -340,6 +355,41 @@ mod tests {
         let m = snapshot("wsl2-systemd-scope-limited");
         assert_eq!(m.total, Bytes::from_mib(256));
         assert_eq!(m.limit.unwrap().soft, Some(Bytes::from_mib(200)));
+    }
+
+    #[test]
+    fn test_linux_mem_total_reads_only_what_it_needs() {
+        // The total and the limit agree; only the limit reads the soft and
+        // swap files (one more per ancestor), and only snapshots read usage.
+        let name = "wsl2-systemd-scope-limited";
+        let cg = fixtures::cgroups(name);
+        let paths = MemPaths::new(&cg);
+        let opened = |want: MemWant| {
+            let (root, log) = fixtures::root(name).recording();
+            let raw = read(&root, paths.as_ref(), cg.lxcfs.meminfo, want).unwrap();
+            let files = log.lock().unwrap().clone();
+            (from_raw(raw), files)
+        };
+        let reads =
+            |files: &[String], leaf: &str| files.iter().filter(|p| p.ends_with(leaf)).count();
+        let (total, files) = opened(MemWant::TOTAL);
+        assert_eq!(total.total, Bytes::from_mib(256));
+        for leaf in [
+            "memory.high",
+            "memory.swap.max",
+            "memory.current",
+            "memory.stat",
+        ] {
+            assert_eq!(
+                reads(&files, leaf),
+                0,
+                "{leaf} read for the total: {files:?}"
+            );
+        }
+        let (limit, files) = opened(MemWant::LIMIT);
+        assert_eq!(limit.limit.unwrap().soft, Some(Bytes::from_mib(200)));
+        assert!(reads(&files, "memory.swap.max") > 0, "{files:?}");
+        assert_eq!(reads(&files, "memory.current"), 0, "{files:?}");
     }
 
     #[test]
