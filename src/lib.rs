@@ -11,7 +11,7 @@
 //!
 //! ## Tier 1
 //!
-//! Add it with Cargo's rename, `sys = { package = "sys-lib", version = "0.8" }`,
+//! Add it with Cargo's rename, `sys = { package = "sys-lib", version = "0.9" }`,
 //! and every file writes `sys::`; without the rename, `use sys_lib as sys;`
 //! does the same (the examples use that form so they compile either way).
 //! One plain call per fact; static facts are read once and cached:
@@ -49,8 +49,11 @@
 //!
 //! ## Status
 //!
-//! `0.8.0`, hardening: every threat in the model has an attack test, with the
-//! defences and their costs in `docs/SECURITY.md`; every reading is measured
+//! `0.9.0`, alpha: a service's boot phase 0 and a database start-up run on it
+//! (`examples/boot.rs` and `examples/database.rs`) on Linux, macOS, Windows,
+//! FreeBSD, in a Docker container with limits, and in a Kubernetes pod. Every
+//! threat in the model has an attack test, with the defences and their costs in
+//! `docs/SECURITY.md`; every reading is measured
 //! against the crates people use for it in `docs/PERFORMANCE.md`. Feature complete
 //! since `0.6`: the boot kit ([`os`], [`cpu`], [`host`], [`process`],
 //! [`build`], and instance info), the live readings ([`mem`], [`disk`],

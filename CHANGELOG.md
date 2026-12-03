@@ -13,6 +13,45 @@
 
 ---
 
+## [0.9.0] - 2026-12-02
+
+Alpha: sys-lib now runs in the two start-ups it is built for, a service's boot
+phase 0 and a database start-up, on every platform it supports, in a Docker
+container with limits, and in a Kubernetes pod.
+
+### Added
+
+- `GuardBuilder::process_wide(false)`: the guard takes the lock and nothing
+  else. It leaves the umask and the open-file limit alone, for a library or a
+  component inside a larger program that should not change state the whole
+  process shares. Before, this took three calls (`keep_umask()`,
+  `open_files_target(0)`, `open_files_minimum(0)`), and the guard still read
+  the umask, which on Unix means setting it.
+- `examples/database.rs`: a database start-up. The lock beside the data
+  directory, the cache sized from `mem::total()`, workers from
+  `cpu::available()`, the data directory's disk, and the Database readiness
+  report.
+- `examples/boot.rs` is now a service's boot phase 0: the guard, build and
+  instance info, workers, and where it runs. Both examples exit 1 when a
+  reading breaks its own rules or differs from what the environment is known
+  to give.
+- The `Integration` workflow runs both examples on Linux (x86-64 and Arm64),
+  Windows, macOS (Apple silicon and Intel), FreeBSD, in a Docker container
+  limited to 1 GiB and 2 CPUs, and in a Kubernetes pod limited to 512 MiB and
+  1 CPU, and checks that each one reads the limits it was given.
+
+### Fixed
+
+- `virt::detect()` names containerd in a Kubernetes pod on cgroup v2, where
+  `/proc/1/cgroup` says only `0::/` and no marker file exists: it now reads
+  the pod's mounts (the kubelet's hosts file, the overlay root's layers).
+  Before, such a pod read as `Container::Other`.
+- The access-time check in the readiness report gave the Linux fix
+  (`/etc/fstab`) on Windows and macOS. Each platform now names its own tool:
+  `fsutil` on Windows, `mount -u` on macOS and FreeBSD.
+
+---
+
 ## [0.8.0] - 2026-12-02
 
 Hardening: every threat in the model has a named attack test, the process
@@ -460,7 +499,8 @@ The scaffold and the plan. No functional code yet.
   `dev/ROADMAP.md`.
 - `tests/fixtures/` and `fuzz/` skeletons.
 
-[Unreleased]: https://github.com/jamesgober/sys-lib/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/jamesgober/sys-lib/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/jamesgober/sys-lib/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/jamesgober/sys-lib/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/jamesgober/sys-lib/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/jamesgober/sys-lib/compare/v0.5.1...v0.6.0

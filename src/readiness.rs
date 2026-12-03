@@ -450,6 +450,8 @@ mod fixes {
     pub(super) const CLOCK_SOURCE: &str = "";
     pub(super) const TURBO: &str = "";
     pub(super) const SWAP: &str = "macOS manages swap itself";
+    pub(super) const ATIME: &str =
+        "mount -u -o noatime on the volume, and again at each start from a LaunchDaemon";
 }
 
 #[cfg(windows)]
@@ -464,6 +466,7 @@ mod fixes {
     pub(super) const CLOCK_SOURCE: &str = "";
     pub(super) const TURBO: &str = "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE 0, then powercfg /setactive SCHEME_CURRENT";
     pub(super) const SWAP: &str = "System Properties > Advanced > Performance > Virtual memory";
+    pub(super) const ATIME: &str = "fsutil behavior set disablelastaccess 1, then restart";
 }
 
 #[cfg(target_os = "freebsd")]
@@ -481,6 +484,8 @@ mod fixes {
     pub(super) const CLOCK_SOURCE: &str = "sysctl kern.timecounter.hardware=TSC-low";
     pub(super) const TURBO: &str = "";
     pub(super) const SWAP: &str = "add a swap partition or file: swapon(8) and /etc/fstab";
+    pub(super) const ATIME: &str =
+        "add noatime to the options in /etc/fstab, and mount -u -o noatime to apply it now";
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "freebsd", windows)))]
@@ -498,6 +503,8 @@ mod fixes {
         "echo tsc > /sys/devices/system/clocksource/clocksource0/current_clocksource";
     pub(super) const TURBO: &str = "echo 1 > /sys/devices/system/cpu/intel_pstate/no_turbo, or echo 0 > /sys/devices/system/cpu/cpufreq/boost";
     pub(super) const SWAP: &str = "add a small swap file or zram: swapon, or zram-generator";
+    pub(super) const ATIME: &str =
+        "mount with noatime: add it to the options in /etc/fstab and remount";
 }
 
 fn check(
@@ -962,7 +969,7 @@ fn data_dir_checks(out: &mut Vec<Check>, profile: Profile, dir: &DataDir) {
             "Data directory access times",
             "noatime or relatime",
             "Updating the access time on every read turns reads into writes.",
-            "mount with noatime: add it to the options in /etc/fstab and remount",
+            fixes::ATIME,
         ),
         |a| (pass_if(a != "strictatime"), a.clone()),
     );
@@ -1146,6 +1153,33 @@ mod tests {
 
     fn status(r: &Report, id: &str) -> Option<Status> {
         r.checks.iter().find(|c| c.id == id).map(|c| c.status)
+    }
+
+    #[test]
+    fn test_readiness_fixes_name_this_platforms_tools() {
+        // A fix tells an operator what to run here: on Windows and macOS a
+        // Linux path such as /etc/fstab is no help.
+        let all = [
+            fixes::NOFILE,
+            fixes::MEMLOCK,
+            fixes::BACKLOG,
+            fixes::PORTS,
+            fixes::GOVERNOR,
+            fixes::CLOCK,
+            fixes::CLOCK_SOURCE,
+            fixes::TURBO,
+            fixes::SWAP,
+            fixes::ATIME,
+        ];
+        for fix in all {
+            if cfg!(any(windows, target_os = "macos")) {
+                assert!(!fix.contains("/etc/"), "{fix}");
+                assert!(!fix.contains("/sys/"), "{fix}");
+            }
+        }
+        if cfg!(windows) {
+            assert!(fixes::ATIME.contains("fsutil"));
+        }
     }
 
     #[test]

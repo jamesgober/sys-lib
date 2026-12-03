@@ -26,9 +26,7 @@ fn lock_dir(tag: &str) -> PathBuf {
 fn guard_in(dir: &Path) -> sys_lib::Result<Guard> {
     Guard::builder(NAME)
         .lock_dir(dir)
-        .keep_umask()
-        .open_files_target(0)
-        .open_files_minimum(0)
+        .process_wide(false)
         .build()
 }
 
