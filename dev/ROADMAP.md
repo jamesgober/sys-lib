@@ -91,7 +91,7 @@ Exit: no open finding; every threat has a passing attack test.
 - [x] Fuzzing: 24 hours per target with no finding open (the new parsers included: diskstats, vmstat, PSI, resolv.conf, utmp, sysctl text, SMBIOS types 0, 2, 17). All 20 targets, about 190 billion inputs, no crash; the one finding (quadratic cleaning of long CPU names) fixed with a test and fuzzed again (results in `docs/SECURITY.md`).
 - [x] Attack tests for T1 to T16 complete; `docs/SECURITY.md` with the cost of each defence.
 - [x] Soak: 8 hours, no growth in memory, descriptors, handles, CF references. 8 hours on a Windows 11 workstation, and 5 h 40 min (the hosted job limit) on Linux, macOS, and Windows runners; a leaked CF reference shows as resident growth (results in `docs/SECURITY.md`).
-- [ ] AddressSanitizer job on Linux and macOS clean; the `hostile` fixture passes every function without panic.
+- [x] AddressSanitizer job on Linux and macOS clean; the `hostile` fixture passes every function without panic. Leak checking on Linux; the values kept for the life of the process are the only suppression (`.github/lsan.supp`).
 
 ## v0.9.0 - Alpha and beta
 Exit: both integrations run on every listed environment; two weeks without an API change; every document checked against the build.

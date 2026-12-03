@@ -13,7 +13,7 @@
 
 ---
 
-## [0.8.0] - 2026-11-29
+## [0.8.0] - 2026-12-02
 
 Hardening: every threat in the model has a named attack test, the process
 guard is as strict on Windows as on Unix, and the release went through a
