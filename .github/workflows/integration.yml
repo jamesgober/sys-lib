@@ -102,9 +102,13 @@ jobs:
                   limits: { memory: 512Mi, cpu: "1" }
           EOF
           kubectl apply -f pod.yaml
-          kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/sys-lib --timeout=180s || true
+          for _ in $(seq 90); do
+            phase=$(kubectl get pod sys-lib -o jsonpath='{.status.phase}')
+            case "$phase" in Succeeded|Failed) break ;; esac
+            sleep 2
+          done
           kubectl logs pod/sys-lib
-          test "$(kubectl get pod sys-lib -o jsonpath='{.status.phase}')" = Succeeded
+          test "$phase" = Succeeded
 
   freebsd:
     name: FreeBSD 14 VM

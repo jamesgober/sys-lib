@@ -45,7 +45,9 @@ container with limits, and in a Kubernetes pod.
 - `virt::detect()` names containerd in a Kubernetes pod on cgroup v2, where
   `/proc/1/cgroup` says only `0::/` and no marker file exists: it now reads
   the pod's mounts (the kubelet's hosts file, the overlay root's layers).
-  Before, such a pod read as `Container::Other`.
+  Before, such a pod read as `Container::Other`, or as `Container::Docker`
+  when its image carries `/run/systemd/container` (Ubuntu's do). That file
+  now names the runtime only when nothing the runtime itself sets up does.
 - The access-time check in the readiness report gave the Linux fix
   (`/etc/fstab`) on Windows and macOS. Each platform now names its own tool:
   `fsutil` on Windows, `mount -u` on macOS and FreeBSD.

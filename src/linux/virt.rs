@@ -113,14 +113,8 @@ fn runtime_in_cgroup(data: &str) -> Option<Container> {
 }
 
 fn container(root: &Root, v: &mut Virtualization) {
-    // systemd under WSL says `wsl` here: a VM, not a container.
-    if let Some(name) = root
-        .text("/run/systemd/container")
-        .filter(|n| n.trim() != "wsl")
-    {
-        v.fired("/run/systemd/container", Strong);
-        v.container = Some(runtime(&name));
-    }
+    // What the runtime itself writes or sets up comes first; the first check
+    // that names a runtime wins.
     if root.exists("/run/.containerenv") {
         v.fired("/run/.containerenv", Strong);
         v.container.get_or_insert(Container::Podman);
@@ -156,6 +150,17 @@ fn container(root: &Root, v: &mut Virtualization) {
     if let Some((c, check)) = mounts.runtime {
         v.fired(check, Strong);
         v.container.get_or_insert(c);
+    }
+    // systemd-nspawn, Podman, and LXC write this at start, but images carry it
+    // too: Ubuntu's say `docker` wherever they run, a Kubernetes pod included.
+    // So it names the runtime only when nothing above did. systemd under WSL
+    // says `wsl` here: a VM, not a container.
+    if let Some(name) = root
+        .text("/run/systemd/container")
+        .filter(|n| n.trim() != "wsl")
+    {
+        v.fired("/run/systemd/container", Strong);
+        v.container.get_or_insert(runtime(&name));
     }
     // WSL and live images boot from an overlay too.
     if mounts.overlay_root {
@@ -329,6 +334,19 @@ mod tests {
         let m = mounts_in(live.as_bytes());
         assert!(m.overlay_root);
         assert_eq!(m.runtime, None);
+        // The image's own /run/systemd/container says `docker` (Ubuntu's do);
+        // the pod's mounts win over it.
+        let tree = crate::linux::hostile::Tree::new("kind-pod");
+        tree.file("/run/systemd/container", "docker\n");
+        tree.file("/proc/1/cgroup", "0::/\n");
+        tree.file("/proc/self/mountinfo", pod);
+        let v = detect(&tree.root(), None, Env::default());
+        assert_eq!(v.container, Some(Container::Containerd), "{v:?}");
+        // Alone, the file still names the runtime.
+        let tree = crate::linux::hostile::Tree::new("nspawn");
+        tree.file("/run/systemd/container", "systemd-nspawn\n");
+        let v = detect(&tree.root(), None, Env::default());
+        assert_eq!(v.container, Some(Container::SystemdNspawn));
         let v = run("docker-cgroup2-limited", None);
         assert_eq!(v.container, Some(Container::Docker));
         assert!(v.evidence.iter().any(|e| e.check == "overlay root layers"));
