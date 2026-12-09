@@ -608,6 +608,8 @@ mod tests {
 
     use super::*;
 
+    /// E-54: a locally administered address (Wi-Fi privacy addresses, Windows
+    /// random hardware addresses) is `MacKind::Random`.
     #[test]
     fn test_net_mac_display_and_kind() {
         let m = Mac::from_bytes([0x00, 0x1b, 0x21, 0xaa, 0xbb, 0x0c]);
@@ -675,5 +677,48 @@ mod tests {
         let t = totals().unwrap();
         let _ = (t.received, t.sent);
         let _ = connections().unwrap();
+    }
+
+    /// E-56: the interface budget bounds the list on every platform: past it
+    /// the answer is `TooLarge`, not a longer read. A node with thousands of
+    /// `veth` interfaces lists them with `details: false` and a budget to fit.
+    #[test]
+    fn test_net_interface_budget_bounds_the_list() {
+        let quick = InterfaceOptions {
+            details: false,
+            ..InterfaceOptions::default()
+        };
+        assert!(!interfaces_with(quick).unwrap().is_empty());
+        let none = InterfaceOptions {
+            max_interfaces: 0,
+            ..quick
+        };
+        assert!(matches!(
+            interfaces_with(none),
+            Err(Error::TooLarge { limit: 0, .. })
+        ));
+    }
+
+    /// E-57: link-local addresses (IPv4 169.254/16, IPv6 fe80::/10, whatever
+    /// their scope id) stay on their interface's list with a prefix, as do
+    /// interfaces that are down; `addresses()` leaves link-local ones out.
+    #[test]
+    fn test_net_link_local_listed_but_not_in_addresses() {
+        assert!(is_link_local(&IpAddr::V4(Ipv4Addr::new(169, 254, 3, 4))));
+        assert!(is_link_local(&IpAddr::V6(Ipv6Addr::new(
+            0xfebf, 0, 0, 0, 0, 0, 0, 1
+        ))));
+        assert!(!is_link_local(&IpAddr::V6(Ipv6Addr::new(
+            0xfec0, 0, 0, 0, 0, 0, 0, 1
+        ))));
+        assert!(InterfaceOptions::default().include_down);
+        let listed = addresses().unwrap();
+        for net in interfaces().unwrap().iter().flat_map(|i| &i.addresses) {
+            let bits = if net.addr.is_ipv4() { 32 } else { 128 };
+            assert!(net.prefix <= bits, "{net}");
+            if is_link_local(&net.addr) {
+                assert!(!listed.contains(&net.addr), "{net}");
+            }
+        }
     }
 }

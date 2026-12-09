@@ -282,6 +282,51 @@ mod tests {
         assert!(uptime(&root).unwrap() > Duration::ZERO);
     }
 
+    /// E-27: hundreds of CPUs make `/proc/stat` much longer than 4 KiB. The
+    /// total comes from the first line, within the head that is read; the
+    /// per-core reading covers every CPU, and a short buffer is `TooLarge`.
+    #[test]
+    fn test_linux_stat_hundreds_of_cpus() {
+        let t = crate::linux::hostile::Tree::new("stat-512");
+        let mut stat = String::from("cpu  51200 0 25600 512000 0 0 0 0 0 0\n");
+        for cpu in 0..512 {
+            stat.push_str(&format!("cpu{cpu} 100 0 50 1000 0 0 0 0 0 0\n"));
+        }
+        stat.push_str("intr 0\nctxt 0\nbtime 1700000000\nprocesses 1\n");
+        assert!(stat.len() > super::super::STACK_BUF);
+        t.file("/proc/stat", &stat);
+        let root = t.root();
+        let total = cpu_times(&root, 100).unwrap();
+        assert_eq!(total.user, Duration::from_secs(512));
+        let mut out = vec![Times::default(); 512];
+        let (again, n) = cpu_times_per_core(&root, 100, &mut out).unwrap();
+        assert_eq!((again, n), (total, 512));
+        assert_eq!(out[511].user, Duration::from_secs(1));
+        let mut short = vec![Times::default(); 511];
+        assert!(matches!(
+            cpu_times_per_core(&root, 100, &mut short),
+            Err(Error::TooLarge { limit: 511, .. })
+        ));
+    }
+
+    /// E-99: the boot time is `btime` itself, never "now minus the uptime",
+    /// so a wall clock stepped backwards leaves it where it was; the uptime
+    /// is the kernel's own count.
+    #[test]
+    fn test_linux_stat_boot_time_is_btime_whatever_the_clock() {
+        let t = crate::linux::hostile::Tree::new("btime");
+        t.file(
+            "/proc/stat",
+            "cpu  1 0 1 1 0 0 0 0 0 0\nbtime 1700000000\nprocs_running 1\n",
+        );
+        t.file("/proc/uptime", "100.25 380.50\n");
+        let root = t.root();
+        let boot = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        assert_eq!(boot_time(&root).unwrap(), boot);
+        assert_eq!(boot_time(&root).unwrap(), boot);
+        assert_eq!(uptime(&root).unwrap(), Duration::from_millis(100_250));
+    }
+
     #[test]
     fn test_linux_stat_pressure_prefers_the_cgroup() {
         let name = "wsl2-systemd-scope-limited";

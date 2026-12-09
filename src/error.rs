@@ -159,7 +159,8 @@ impl Error {
             io::ErrorKind::NotFound => Self::NotFound { what, source },
             io::ErrorKind::PermissionDenied => Self::PermissionDenied {
                 what,
-                hint: "run as a user that may read it, or treat the value as unknown",
+                hint: "run as a user that may read it, allow it in the sandbox or security \
+                       policy (seccomp, SELinux, the App Sandbox), or treat the value as unknown",
             },
             _ => Self::Io { what, source: err },
         }
@@ -337,6 +338,30 @@ mod tests {
             );
             assert!(!text.ends_with(' '), "trailing space in {text:?}");
         }
+    }
+
+    /// E-97: a sandbox refusing a call (seccomp's `EPERM` on `statvfs`, a
+    /// denied `sysctl`) is `PermissionDenied` naming the reading, and the
+    /// message points at the sandbox as well as the user.
+    #[test]
+    fn test_error_refused_call_is_permission_denied_naming_the_sandbox() {
+        let e = Error::io(
+            "disk space",
+            "statvfs",
+            io::Error::from(io::ErrorKind::PermissionDenied),
+        );
+        assert!(matches!(
+            e,
+            Error::PermissionDenied {
+                what: "disk space",
+                ..
+            }
+        ));
+        let text = e.to_string();
+        assert!(
+            text.contains("disk space") && text.contains("sandbox"),
+            "{text}"
+        );
     }
 
     #[test]

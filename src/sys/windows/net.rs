@@ -538,6 +538,9 @@ mod tests {
         assert_eq!(ip_from_sockaddr(&[1, 0, 0, 0]), None);
     }
 
+    /// E-53: an adapter without a 6-byte hardware address (loopback, tunnels)
+    /// has no MAC.
+    /// E-58: a link speed of zero or a maximum value is unknown.
     #[test]
     fn test_net_windows_kind_speed_and_mac() {
         assert_eq!(kind_of(6), InterfaceKind::Ethernet);
@@ -555,6 +558,26 @@ mod tests {
         assert_eq!(mac_of(&bytes, 6).unwrap().to_string(), "00:1b:21:aa:bb:0c");
         assert_eq!(mac_of(&bytes, 8), None);
         assert_eq!(mac_of(&[0; 8], 6), None);
+    }
+
+    /// E-55: adapter names arrive as UTF-16. Non-ASCII names come through
+    /// intact, an unpaired surrogate becomes U+FFFD, and the same units always
+    /// give the same name.
+    #[test]
+    fn test_net_windows_names_convert_lossily() {
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let friendly = "Ethernet \u{fc}ber WLAN \u{7f51}\u{7edc}";
+        let units = wide(friendly);
+        // SAFETY: `units` is NUL-terminated and outlives the call.
+        assert_eq!(unsafe { string_at(units.as_ptr()) }, friendly);
+        let broken = [u16::from(b'a'), 0xD800, u16::from(b'b'), 0];
+        // SAFETY: as above.
+        let first = unsafe { string_at(broken.as_ptr()) };
+        assert_eq!(first, "a\u{fffd}b");
+        // SAFETY: as above.
+        assert_eq!(unsafe { string_at(broken.as_ptr()) }, first);
+        // SAFETY: a null pointer is allowed.
+        assert_eq!(unsafe { string_at(std::ptr::null()) }, "");
     }
 
     #[test]

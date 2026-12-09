@@ -58,6 +58,13 @@ pub enum SensorKind {
     Other,
 }
 
+/// The same text as [`SensorKind::name`].
+impl core::fmt::Display for SensorKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.name())
+    }
+}
+
 impl SensorKind {
     /// A short lowercase name: `"cpu"`, `"storage"`.
     #[must_use]

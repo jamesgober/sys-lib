@@ -316,6 +316,16 @@ fn codename(major: u32) -> Option<&'static str> {
     })
 }
 
+/// "macOS 15.6 Sequoia": the family, the version, and the codename when one
+/// is known. A major with no known codename is named without one (E-52).
+fn os_name(family: &str, version: Option<&str>, codename: Option<&str>) -> String {
+    match (version, codename) {
+        (Some(v), Some(c)) => format!("{family} {v} {c}"),
+        (Some(v), None) => format!("{family} {v}"),
+        (None, _) => family.to_owned(),
+    }
+}
+
 pub(crate) fn os() -> OsFacts {
     let version = sysctl_string(c"kern.osproductversion");
     let kernel = sysctl_string(c"kern.osrelease").unwrap_or_default();
@@ -329,11 +339,7 @@ pub(crate) fn os() -> OsFacts {
         .and_then(crate::parse::version::parse)
         .and_then(|p| codename(p.0))
         .filter(|_| cfg!(target_os = "macos"));
-    let name = match (&version, release_name) {
-        (Some(v), Some(c)) => format!("{family} {v} {c}"),
-        (Some(v), None) => format!("{family} {v}"),
-        (None, _) => family.to_owned(),
-    };
+    let name = os_name(family, version.as_deref(), release_name);
     OsFacts {
         name,
         version,
@@ -609,5 +615,24 @@ mod tests {
         assert_eq!(codename(15), Some("Sequoia"));
         assert_eq!(codename(99), None);
         assert_eq!(user_name(0).unwrap(), "root");
+    }
+
+    /// E-52: a future major with no known codename, and the jump from 15 to
+    /// 26: the version is parsed, and the name has no codename where none is
+    /// known.
+    #[test]
+    fn test_sys_apple_future_major_named_without_codename() {
+        let named = |v: &str| {
+            let major = crate::parse::version::parse(v).map(|p| p.0);
+            (major, os_name("macOS", Some(v), major.and_then(codename)))
+        };
+        assert_eq!(
+            named("15.7.1"),
+            (Some(15), "macOS 15.7.1 Sequoia".to_owned())
+        );
+        assert_eq!(named("26.1"), (Some(26), "macOS 26.1 Tahoe".to_owned()));
+        assert_eq!(named("27.0"), (Some(27), "macOS 27.0".to_owned()));
+        assert!((16..26).all(|major| codename(major).is_none()));
+        assert_eq!(os_name("macOS", None, None), "macOS");
     }
 }

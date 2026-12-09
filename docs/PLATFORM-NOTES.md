@@ -14,6 +14,8 @@ The reference platform. Everything in the API works unprivileged except:
 | `device::Basis::Hardware`, the serial and UUID anchors | root (`product_uuid`, `board_serial`, and `product_serial` are mode 0400) |
 
 - **Containers.** Memory and CPU answers are the container's: cgroup v1 and v2, hybrid hosts, nested limits, and LXCFS. `disk::list()` shows the container's mounts. The host's disks and distribution are neither visible nor guessed.
+- **Memory.** zram devices count as swap; zswap does not appear in the swap figures. The ZFS ARC counts as used memory, because the kernel leaves it out of `MemAvailable`, and sys-lib does not correct for it.
+- **Batteries.** A class directory the security policy refuses (SELinux on Android) is `PermissionDenied`; a missing one means no battery.
 - **`host::sessions()`** reads the utmp file. A system that no longer keeps one lists nobody.
 - **`host::timezone()`** gets the offset from `localtime_r`, so libc reads `TZ` itself. sys-lib's own reading of `TZ` only accepts a valid name and never opens one.
 - **`host::clock_sync()`** is `Ok(None)` when a sandbox refuses `adjtimex`.
@@ -27,6 +29,7 @@ The reference platform. Everything in the API works unprivileged except:
 - Inside WSL 2, `virt::is_vm()` and `virt::is_wsl()` are both true.
 - There is no DMI: `os::form_factor()` is `Unknown`, `host::model()` is `None`, and `Basis::Hardware` is unavailable, which `device::report()` shows as `Unsupported`.
 - Memory is the utility VM's, limited by `.wslconfig`. That is correct for a process inside WSL.
+- The Windows drives (`drvfs` in WSL 1, `9p` in WSL 2) count as network filesystems: `disk::list()` leaves them out unless `include_network`, and the guard refuses a lock directory there unless `allow_network_lock(true)`.
 - `eth0`'s MAC changes on every boot, so `PermanentMac` is not used.
 - Without systemd, `/etc/machine-id` may be missing: `device::id` returns `NoIdentifierSource`.
 

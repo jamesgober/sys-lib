@@ -303,6 +303,8 @@ pub(crate) fn hardware() -> HardwareFacts {
 mod tests {
     use super::*;
 
+    /// E-19: a Rosetta 2 process is compiled for `X86_64` and runs on an
+    /// `Aarch64` machine, so `is_translated()` is true.
     #[test]
     fn test_detect_apple_native_arch() {
         // E-88: an x86-64 process under Rosetta 2 on Apple silicon.

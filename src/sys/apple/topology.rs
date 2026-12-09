@@ -267,6 +267,20 @@ mod tests {
         assert_eq!(f.numa[0].memory, Some(Bytes::new(16 << 30)));
     }
 
+    /// E-19: Apple silicon has no SMT: one logical CPU per core, so the
+    /// physical count equals the logical count, and each performance level is
+    /// reported as its own kind of core.
+    #[test]
+    fn test_topology_apple_silicon_has_no_smt() {
+        let f = build(&m1(), 1, 128, None);
+        let cores = &f.topology.cores;
+        assert!(cores.iter().all(|c| c.logical.len() == 1));
+        let logical: usize = cores.iter().map(|c| c.logical.len()).sum();
+        assert_eq!(cores.len(), logical);
+        assert!(cores.iter().any(|c| c.kind == CoreKind::Performance));
+        assert!(cores.iter().any(|c| c.kind == CoreKind::Efficiency));
+    }
+
     #[test]
     fn test_topology_intel_threads_and_shared_l3() {
         let f = build(&[intel()], 1, 64, None);

@@ -97,7 +97,7 @@ Exit: no open finding; every threat has a passing attack test.
 Exit: both integrations run on every listed environment; two weeks without an API change; every document checked against the build.
 - [x] 0.9.0 (alpha): integrated in a service's boot phase 0 and in a database start-up (guard beside the data directory, cache sizing from `mem::total()`, the Database readiness report) on Windows 11, WSL 2 Ubuntu, a Linux server, macOS on Apple silicon, FreeBSD, a Docker container with limits, and a Kubernetes pod if available. `examples/boot.rs` and `examples/database.rs`, run by the `Integration` workflow on Linux x86-64 and Arm64, Windows Server, macOS Apple silicon and Intel, FreeBSD 14, Docker (1 GiB, 2 CPUs), and a kind pod (512 MiB, 1 CPU); by hand on Windows 11 and WSL 2 Ubuntu (D-122).
 - [x] API review against real use; changes made in 0.9.0, not later. `GuardBuilder::process_wide` (D-121), containerd named in a cgroup v2 pod (D-124), the access-time fix per platform; what was kept and why in D-123.
-- [ ] 0.9.x (beta): API frozen; only fixes. Documentation complete; `docs/STABILITY-1.0.md` drafted with the requirement-to-test map.
+- [x] 0.9.x (beta): API frozen; only fixes. Documentation complete; `docs/STABILITY-1.0.md` drafted with the requirement-to-test map. 0.9.1: `cargo semver-checks` in CI against the last release; `tests/requirements.rs`, one test per requirement; every edge case test names its id; `docs/API.md` checked against the public items rustdoc lists (D-125). The exit's two weeks without an API change run from 0.9.1.
 - [ ] Release candidates `1.0.0-rc.N` as needed.
 
 ## v1.0.0 - Stable

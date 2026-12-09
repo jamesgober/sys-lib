@@ -44,6 +44,13 @@ pub enum Profile {
     Benchmark,
 }
 
+/// The same text as [`Profile::name`].
+impl fmt::Display for Profile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.name())
+    }
+}
+
 impl Profile {
     /// A short lowercase name: `"database"`.
     #[must_use]
@@ -69,6 +76,13 @@ pub enum Status {
     Fail,
     /// Could not be read; [`Check::found`] says why.
     Unknown,
+}
+
+/// The same text as [`Status::name`].
+impl fmt::Display for Status {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.name())
+    }
 }
 
 impl Status {

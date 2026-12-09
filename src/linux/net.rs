@@ -321,6 +321,30 @@ mod tests {
         assert_eq!(details(&root, b"../../etc", None), Details::default());
     }
 
+    /// E-54: a MAC the kernel marks as randomly assigned (`addr_assign_type`
+    /// 1, as NetworkManager and Android set it) is `Random`.
+    /// E-58: a speed of `-1`, or no readable speed file, is unknown.
+    #[test]
+    fn test_linux_net_random_mac_and_unknown_speed() {
+        let t = crate::linux::hostile::Tree::new("net-details");
+        t.file("/sys/class/net/wlan0/addr_assign_type", "1\n");
+        t.file("/sys/class/net/wlan0/speed", "-1\n");
+        t.file("/sys/class/net/eth0/addr_assign_type", "0\n");
+        t.file("/sys/class/net/eth0/speed", "1000\n");
+        let root = t.root();
+        let wlan = details(&root, b"wlan0", Some(1));
+        assert_eq!(
+            (wlan.mac_kind, wlan.speed_mbps),
+            (Some(MacKind::Random), None)
+        );
+        let eth = details(&root, b"eth0", Some(1));
+        assert_eq!(
+            (eth.mac_kind, eth.speed_mbps),
+            (Some(MacKind::Permanent), Some(1000))
+        );
+        assert_eq!(details(&root, b"tun0", Some(65534)).speed_mbps, None);
+    }
+
     #[test]
     fn test_linux_net_names_and_kinds() {
         assert!(valid_name(b"eth0") && valid_name(b"wg-office"));

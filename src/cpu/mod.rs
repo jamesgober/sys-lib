@@ -55,6 +55,13 @@ pub enum Arch {
     Other,
 }
 
+/// The same text as [`Arch::name`].
+impl fmt::Display for Arch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.name())
+    }
+}
+
 impl Arch {
     /// The name rustc uses: `"x86_64"`, `"aarch64"`.
     ///
@@ -201,6 +208,13 @@ pub enum Vendor {
     /// Not known.
     #[default]
     Unknown,
+}
+
+/// The same text as [`Vendor::name`].
+impl fmt::Display for Vendor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.name())
+    }
 }
 
 impl Vendor {
@@ -683,6 +697,18 @@ mod tests {
         );
         assert_eq!((s.packages, s.physical_exact), (4, true));
         assert!(!facts_with(8, None, None, None, Vendor::Amd).physical_exact);
+    }
+
+    /// E-18: the topology is hidden (a container): `physical` falls back to
+    /// `logical`, and `physical_exact` says it is a fallback.
+    #[test]
+    fn test_cpu_hidden_topology_falls_back_to_logical() {
+        let s = facts_with(6, None, None, None, Vendor::Intel);
+        assert_eq!((s.physical, s.packages), (6, 1));
+        assert!(!s.physical_exact);
+        let s = facts_with(6, Some(3), None, None, Vendor::Intel);
+        assert_eq!(s.physical, 3);
+        assert!(s.physical_exact);
     }
 
     #[test]
