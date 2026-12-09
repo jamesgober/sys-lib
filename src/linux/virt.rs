@@ -352,6 +352,23 @@ mod tests {
         assert!(v.evidence.iter().any(|e| e.check == "overlay root layers"));
     }
 
+    /// E-96: `/proc` mounted with `hidepid=2` hides `/proc/1` from the
+    /// process; the mount table still names the container.
+    #[test]
+    fn test_virt_hidepid_leaves_the_other_checks() {
+        let tree = crate::linux::hostile::Tree::new("hidepid");
+        tree.file(
+            "/proc/self/mountinfo",
+            "1 0 0:1 / / rw - overlay overlay rw,lowerdir=/var/lib/docker/overlay2/l/A,\
+             upperdir=/var/lib/docker/overlay2/1/diff\n",
+        );
+        assert!(!tree.root().exists("/proc/1"));
+        let v = detect(&tree.root(), None, Env::default());
+        assert_eq!(v.container, Some(Container::Docker), "{v:?}");
+        assert!(v.evidence.iter().all(|e| e.check != "/proc/1/cgroup"));
+        assert!(v.evidence.iter().any(|e| e.check == "overlay root layers"));
+    }
+
     #[test]
     fn test_virt_runtime_names() {
         assert_eq!(runtime("docker\n"), Container::Docker);

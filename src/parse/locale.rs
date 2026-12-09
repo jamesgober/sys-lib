@@ -46,6 +46,7 @@ mod tests {
         assert_eq!(tag("es_419.UTF-8").as_deref(), Some("es-419"));
     }
 
+    /// E-94: `C`, `POSIX`, and `C.UTF-8` express no preference: no locale.
     #[test]
     fn test_locale_no_preference_and_hostile() {
         for raw in [

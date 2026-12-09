@@ -264,6 +264,16 @@ mod anchors {
             }
         }
 
+        /// E-74: `MachineGuid` exists only in the 64-bit view of the
+        /// registry; a 32-bit process, redirected to `WOW6432Node` by
+        /// default, still reads it.
+        #[test]
+        fn test_firmware_windows_machine_guid_from_the_64_bit_view() {
+            let mut out = [0u8; ANCHOR_BUF];
+            assert_eq!(install_id(&mut out), Reading::Value(16));
+            assert_ne!(out[..16], [0u8; 16]);
+        }
+
         #[test]
         fn test_firmware_windows_live_anchors_are_readings() {
             let mut out = [0u8; ANCHOR_BUF];

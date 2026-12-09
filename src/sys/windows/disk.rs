@@ -842,6 +842,41 @@ mod tests {
         assert_eq!(drive_kind(ffi::DRIVE_REMOVABLE), DiskKind::Removable);
     }
 
+    /// E-38: volume calls run with critical-error dialogs off ("insert a disk
+    /// in drive E:"), and the previous mode comes back after. Card readers and
+    /// optical drives are listed with their own kind; a volume that did not
+    /// answer (no media, BitLocker-locked) has filesystem `unknown` and no
+    /// space.
+    #[test]
+    fn test_disk_windows_no_dialogs_and_absent_media() {
+        let mode = || {
+            let mut now = 0u32;
+            // SAFETY: sets a mode and gives back the one it replaced; `now` is
+            // a writable local.
+            unsafe { ffi::SetThreadErrorMode(0, &raw mut now) };
+            // SAFETY: restores the mode just replaced; the old-mode output is
+            // optional.
+            unsafe { ffi::SetThreadErrorMode(now, std::ptr::null_mut()) };
+            now
+        };
+        let before = mode();
+        {
+            let _quiet = NoDialogs::new();
+            assert_ne!(mode() & ffi::SEM_FAILCRITICALERRORS, 0);
+        }
+        assert_eq!(mode(), before);
+        assert_eq!(drive_kind(ffi::DRIVE_CDROM), DiskKind::Optical);
+        assert_eq!(drive_kind(ffi::DRIVE_REMOVABLE), DiskKind::Removable);
+        let all = disks(&ListOptions {
+            include_duplicates: true,
+            ..ListOptions::default()
+        })
+        .unwrap();
+        for d in all.iter().filter(|d| d.filesystem == "unknown") {
+            assert!(d.space.is_none() && d.label.is_none(), "{d:?}");
+        }
+    }
+
     #[test]
     fn test_disk_windows_volume_devices_and_plain_roots() {
         assert_eq!(volume_device("C:"), units("\\\\.\\C:\0"));

@@ -98,3 +98,46 @@ fn test_attack_t4_hostile_environment_changes_no_answer() {
         );
     }
 }
+
+const VERSION_MARKER: &str = "VERSION=";
+
+/// Run as a child only: print the OS version on one line.
+#[test]
+fn child_prints_the_version() {
+    if common::role().as_deref() == Some("version") {
+        let v = sys_lib::os::version().map(ToString::to_string);
+        println!("{VERSION_MARKER}{}", v.unwrap_or_default());
+    }
+}
+
+/// E-51: under `SYSTEM_VERSION_COMPAT=1`, macOS answers `kern.osproductversion`
+/// with the compat version ("10.16") on releases that keep one, and the real
+/// version on those that do not. sys-lib reports what the sysctl answers,
+/// whichever it is (D-088).
+#[cfg(target_os = "macos")]
+#[test]
+fn test_attack_t4_macos_compat_version_is_what_the_sysctl_answers() {
+    if common::role().is_some() {
+        return;
+    }
+    let out = common::child("child_prints_the_version", "version")
+        .env("SYSTEM_VERSION_COMPAT", "1")
+        .output()
+        .expect("run the child");
+    assert!(out.status.success(), "child failed: {out:?}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let ours = common::after(&text, VERSION_MARKER)
+        .expect("the child printed its version")
+        .trim()
+        .to_owned();
+    let sysctl = std::process::Command::new("sysctl")
+        .args(["-n", "kern.osproductversion"])
+        .env("SYSTEM_VERSION_COMPAT", "1")
+        .output()
+        .expect("run sysctl");
+    let theirs = String::from_utf8_lossy(&sysctl.stdout).trim().to_owned();
+    assert!(
+        ours == theirs || ours.starts_with(&format!("{theirs}.")) || theirs.starts_with(&ours),
+        "sys-lib {ours:?}, sysctl {theirs:?}"
+    );
+}

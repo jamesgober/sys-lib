@@ -319,7 +319,7 @@ pub(crate) fn huge_pages(root: &Root) -> Result<Option<HugePages>> {
 #[cfg(test)]
 mod tests {
     use super::{super::fixtures, *};
-    use crate::mem::from_raw;
+    use crate::{linux::hostile::Tree, mem::from_raw};
 
     fn snapshot(name: &str) -> crate::mem::Memory {
         let root = fixtures::root(name);
@@ -401,6 +401,7 @@ mod tests {
         assert!(m.used <= m.total);
     }
 
+    /// E-42: WSL 2 memory is the utility VM's, reported as is.
     #[test]
     fn test_linux_mem_without_a_limit_is_the_host() {
         // E-1: the WSL 2 init scope has memory.max = max.
@@ -417,6 +418,8 @@ mod tests {
         assert_eq!(m.host_total.raw(), free_b);
     }
 
+    /// E-10: with LXCFS the meminfo already shows the container, so the cgroup
+    /// limit is not applied again and the source is `Lxcfs`.
     #[test]
     fn test_linux_mem_lxcfs_is_not_limited_twice() {
         let root = fixtures::root("docker-cgroup2-limited");
@@ -452,5 +455,186 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.is_unavailable(), "{err}");
+    }
+
+    const MEMINFO_4G: &str =
+        "MemTotal: 4194304 kB\nMemFree: 1048576 kB\nMemAvailable: 2097152 kB\n";
+
+    /// A 4 GiB machine whose process sits at the root of a cgroup v2 mount.
+    fn cgroup2_tree(tag: &str) -> Tree {
+        let t = Tree::new(tag);
+        t.file("/proc/meminfo", MEMINFO_4G);
+        t.file("/proc/self/cgroup", "0::/\n");
+        t.file(
+            "/proc/self/mountinfo",
+            "1 0 0:1 / /sys/fs/cgroup rw - cgroup2 cgroup2 rw\n",
+        );
+        t
+    }
+
+    /// Everything a tree says about memory, resolved the way the system's is.
+    fn memory_of(t: &Tree, want: MemWant) -> crate::mem::Memory {
+        let root = t.root();
+        let cg = Cgroups::resolve(&root);
+        let paths = MemPaths::new(&cg);
+        from_raw(read(&root, paths.as_ref(), cg.lxcfs.meminfo, want).unwrap())
+    }
+
+    /// E-3: cgroup v1 writes "no limit" as the largest page-aligned value (on
+    /// 4 KiB and 64 KiB pages), and a limit at or above the host's memory is no
+    /// limit either: the host's values, `source: Host`.
+    #[test]
+    fn test_linux_mem_cgroup_v1_unlimited_sentinel_is_no_limit() {
+        let t = Tree::new("v1-sentinel");
+        t.file("/proc/meminfo", MEMINFO_4G);
+        t.file("/proc/self/cgroup", "4:memory:/\n");
+        t.file(
+            "/proc/self/mountinfo",
+            "30 1 0:27 / /sys/fs/cgroup/memory rw - cgroup cgroup rw,memory\n",
+        );
+        t.file(
+            "/sys/fs/cgroup/memory/memory.usage_in_bytes",
+            "1073741824\n",
+        );
+        let stat = |limit: u64| {
+            t.file(
+                "/sys/fs/cgroup/memory/memory.stat",
+                &format!("hierarchical_memory_limit {limit}\ntotal_inactive_file 0\n"),
+            );
+        };
+        for limit in [
+            9_223_372_036_854_771_712,
+            9_223_372_036_854_710_272,
+            4 << 30,
+            1 << 40,
+        ] {
+            stat(limit);
+            let m = memory_of(&t, MemWant::ALL_FOR_TESTS);
+            assert_eq!((m.limit, m.source), (None, MemorySource::Host), "{limit}");
+            assert_eq!(m.total, Bytes::new(4 << 30), "{limit}");
+        }
+        // Below the host's memory, the same files give the limit.
+        stat(256 << 20);
+        let m = memory_of(&t, MemWant::ALL_FOR_TESTS);
+        assert_eq!(
+            (m.total, m.source),
+            (Bytes::from_mib(256), MemorySource::Cgroup1)
+        );
+    }
+
+    /// E-11: `inactive_file` read after `memory.current` can exceed it; used
+    /// saturates at 0 instead of wrapping.
+    #[test]
+    fn test_linux_mem_inactive_file_above_current_saturates_at_zero() {
+        let t = cgroup2_tree("inactive-above");
+        t.file("/sys/fs/cgroup/memory.max", "268435456\n");
+        t.file("/sys/fs/cgroup/memory.current", "1000000\n");
+        t.file(
+            "/sys/fs/cgroup/memory.stat",
+            "anon 0\ninactive_file 5000000\n",
+        );
+        let root = t.root();
+        let cg = Cgroups::resolve(&root);
+        let raw = read(
+            &root,
+            MemPaths::new(&cg).as_ref(),
+            false,
+            MemWant::ALL_FOR_TESTS,
+        )
+        .unwrap();
+        assert_eq!(raw.limited_used, Some(0));
+        let m = from_raw(raw);
+        assert_eq!(
+            (m.used, m.free, m.total),
+            (Bytes::ZERO, Bytes::from_mib(256), Bytes::from_mib(256))
+        );
+    }
+
+    /// E-29: a balloon driver or Hyper-V dynamic memory changes `MemTotal`
+    /// while the process runs: each reading follows it.
+    #[test]
+    fn test_linux_mem_total_follows_meminfo() {
+        let t = Tree::new("balloon");
+        let root = t.root();
+        for gib in [8u64, 6, 12] {
+            t.file(
+                "/proc/meminfo",
+                &format!(
+                    "MemTotal: {} kB\nMemFree: 1024 kB\nMemAvailable: 2048 kB\n",
+                    gib << 20
+                ),
+            );
+            let m = from_raw(read(&root, None, false, MemWant::TOTAL).unwrap());
+            assert_eq!(m.total, Bytes::new(gib << 30));
+        }
+    }
+
+    /// E-30: an in-place resize changes `memory.max`; the next reading has the
+    /// new limit.
+    #[test]
+    fn test_linux_mem_total_follows_a_resized_limit() {
+        let t = cgroup2_tree("resize");
+        let root = t.root();
+        let cg = Cgroups::resolve(&root);
+        let paths = MemPaths::new(&cg);
+        for mib in [512u64, 1024, 256] {
+            t.file("/sys/fs/cgroup/memory.max", &format!("{}\n", mib << 20));
+            let m = from_raw(read(&root, paths.as_ref(), false, MemWant::TOTAL).unwrap());
+            assert_eq!(m.total, Bytes::from_mib(mib));
+        }
+    }
+
+    /// E-31: no swap: every swap figure is zero and the share is 0%, never NaN.
+    #[test]
+    fn test_linux_mem_no_swap_is_all_zero() {
+        let t = Tree::new("noswap");
+        t.file(
+            "/proc/meminfo",
+            &format!("{MEMINFO_4G}SwapTotal: 0 kB\nSwapFree: 0 kB\n"),
+        );
+        let m = memory_of(&t, MemWant::ALL_FOR_TESTS);
+        assert_eq!(m.swap, crate::mem::Swap::default());
+        let share = m.swap.used.percent_of(m.swap.total);
+        assert_eq!(share, crate::Percent::ZERO);
+        assert!(share.value().is_finite());
+    }
+
+    /// E-32: zram devices are swap devices, so they are in `SwapTotal`; zswap
+    /// has lines of its own, which leave the swap figures as they are.
+    #[test]
+    fn test_linux_mem_swap_is_swaptotal_and_zswap_is_not_counted() {
+        let t = Tree::new("zswap");
+        t.file(
+            "/proc/meminfo",
+            &format!(
+                "{MEMINFO_4G}SwapTotal: 2097148 kB\nSwapFree: 1048572 kB\n\
+                 Zswap: 65536 kB\nZswapped: 262144 kB\n"
+            ),
+        );
+        let m = memory_of(&t, MemWant::ALL_FOR_TESTS);
+        assert_eq!(m.swap.total, Bytes::new(2_097_148 << 10));
+        assert_eq!(m.swap.free, Bytes::new(1_048_572 << 10));
+        assert_eq!(m.swap.used, Bytes::from_mib(1024));
+    }
+
+    /// E-35: the ZFS ARC is not in `MemAvailable` (the kernel does not count it
+    /// as reclaimable), so it shows as used. The figure is taken as the kernel
+    /// gives it: the ARC's own statistics are not read to correct it.
+    #[test]
+    fn test_linux_mem_available_is_taken_as_the_kernel_gives_it() {
+        let t = Tree::new("zfs-arc");
+        t.file(
+            "/proc/meminfo",
+            "MemTotal: 16777216 kB\nMemFree: 1048576 kB\nMemAvailable: 2097152 kB\n\
+             Cached: 524288 kB\n",
+        );
+        // An 8 GiB ARC that could shrink, in the file ZFS keeps it in.
+        t.file(
+            "/proc/spl/kstat/zfs/arcstats",
+            "name type data\nsize 4 8589934592\n",
+        );
+        let m = memory_of(&t, MemWant::ALL_FOR_TESTS);
+        assert_eq!(m.free, Bytes::new(2 << 30));
+        assert_eq!(m.used, Bytes::new(14 << 30));
     }
 }

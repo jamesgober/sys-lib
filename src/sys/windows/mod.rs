@@ -735,6 +735,8 @@ pub(crate) fn filesystem(path: &Path) -> Option<FsKind> {
 mod tests {
     use super::*;
 
+    /// E-49: Windows 11 is named from the build number whatever `ProductName`
+    /// says, and Windows Server from the product type and the build.
     #[test]
     fn test_sys_windows_names_from_build_and_registry() {
         assert_eq!(
@@ -750,6 +752,8 @@ mod tests {
             "Windows Server 2022 Datacenter"
         );
         assert_eq!(windows_name(10, 0, 17_763, 3, None), "Windows Server 2019");
+        assert_eq!(windows_name(10, 0, 20_348, 3, None), "Windows Server 2022");
+        assert_eq!(windows_name(10, 0, 26_100, 2, None), "Windows Server 2025");
         assert_eq!(windows_name(10, 0, 22_631, 1, None), "Windows 11");
         assert_eq!(windows_name(6, 1, 7601, 1, None), "Windows 7");
         assert_eq!(windows_name(0, 0, 0, 0, None), "Windows");
@@ -775,6 +779,18 @@ mod tests {
             Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1))
         );
         assert!(filetime_to_system(0).is_some_and(|t| t < SystemTime::UNIX_EPOCH));
+    }
+
+    /// E-50: `GetVersionEx` answers 6.2 to an executable whose manifest does
+    /// not declare Windows 10, as a test binary's does not; `RtlGetVersion`
+    /// answers the real version.
+    #[test]
+    fn test_sys_windows_version_is_real_without_a_manifest() {
+        let info = rtl_version().unwrap();
+        assert_eq!((info.major_version, info.minor_version), (10, 0));
+        assert!(info.build_number >= 10_240, "{}", info.build_number);
+        let version = os().version.unwrap();
+        assert!(version.starts_with("10.0."), "{version}");
     }
 
     #[test]

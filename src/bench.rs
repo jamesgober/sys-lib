@@ -73,6 +73,13 @@ pub enum Warning {
     UnstableClock,
 }
 
+/// The same text as [`Warning::name`].
+impl fmt::Display for Warning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.name())
+    }
+}
+
 impl Warning {
     /// A short lowercase name: `"power-saving"`.
     #[must_use]

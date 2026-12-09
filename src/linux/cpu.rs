@@ -488,6 +488,7 @@ mod tests {
         }
     }
 
+    /// E-100: no cpufreq directory: the frequencies are `None`.
     #[test]
     fn test_linux_cpu_packages_and_frequency_from_fixtures() {
         let f = read(&fixtures::root("wsl2"));
@@ -496,6 +497,68 @@ mod tests {
         // WSL 2 exposes no cpufreq: unknown, never a guess.
         assert_eq!(freq, Frequency::default());
         assert_eq!(current_frequency(&fixtures::root("wsl2")).unwrap(), None);
+    }
+
+    /// E-15: a VM that reports `possible` 0-127 with 4 CPUs present and 2
+    /// online: `logical` counts the present ones, `online` the online ones.
+    #[test]
+    fn test_linux_cpu_logical_counts_present_not_possible() {
+        let t = crate::linux::hostile::Tree::new("cpu-possible");
+        t.file("/sys/devices/system/cpu/possible", "0-127\n");
+        t.file("/sys/devices/system/cpu/present", "0-3\n");
+        t.file("/sys/devices/system/cpu/online", "0-1\n");
+        let root = t.root();
+        assert_eq!(logical(&root), Some(4));
+        assert_eq!(online(&root), Some(2));
+    }
+
+    /// E-17: SMT turned off at run time (`smt/control` set to `off`) takes
+    /// the sibling threads offline but leaves them present, and the kernel
+    /// drops their topology files. `logical` still counts the present threads
+    /// (E-15), `online` the running ones, and the cores come from
+    /// `/proc/cpuinfo`, which lists only online CPUs.
+    #[test]
+    fn test_linux_cpu_smt_off_at_run_time() {
+        let t = crate::linux::hostile::Tree::new("cpu-smt-off");
+        t.file("/sys/devices/system/cpu/present", "0-7\n");
+        t.file("/sys/devices/system/cpu/online", "0-3\n");
+        let mut cpuinfo = String::new();
+        for n in 0..4 {
+            cpuinfo.push_str(&format!(
+                "processor\t: {n}\nphysical id\t: 0\nsiblings\t: 4\ncore id\t\t: {n}\ncpu cores\t: 4\n\n"
+            ));
+        }
+        t.file("/proc/cpuinfo", &cpuinfo);
+        let root = t.root();
+        assert_eq!(logical(&root), Some(8));
+        assert_eq!(online(&root), Some(4));
+        assert_eq!(counts(&root).0, Some(4));
+    }
+
+    /// E-18: a container that hides the topology files, with no core count in
+    /// `/proc/cpuinfo` either: no physical count, so the caller falls back to
+    /// `logical` and marks it inexact.
+    #[test]
+    fn test_linux_cpu_hidden_topology_gives_no_core_count() {
+        let t = crate::linux::hostile::Tree::new("cpu-hidden");
+        t.file("/sys/devices/system/cpu/present", "0-3\n");
+        t.file(
+            "/proc/cpuinfo",
+            "processor\t: 0\nprocessor\t: 1\nprocessor\t: 2\nprocessor\t: 3\n",
+        );
+        assert_eq!(counts(&t.root()), (None, None));
+    }
+
+    /// E-23: CPUs taken offline and brought back while the process runs:
+    /// `online` reads the file again on every call.
+    #[test]
+    fn test_linux_cpu_online_is_read_each_time() {
+        let t = crate::linux::hostile::Tree::new("cpu-hotplug");
+        let root = t.root();
+        for (list, n) in [("0-7", 8), ("0-3", 4), ("0-5,7", 7)] {
+            t.file("/sys/devices/system/cpu/online", &format!("{list}\n"));
+            assert_eq!(online(&root), Some(n), "{list}");
+        }
     }
 
     #[test]

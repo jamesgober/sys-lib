@@ -274,4 +274,51 @@ mod tests {
         // E-7: no cgroup file at all.
         assert_eq!(fixtures::cgroups("no-such-fixture"), Cgroups::default());
     }
+
+    /// E-6: cgroupfs mounted somewhere other than `/sys/fs/cgroup`: the mount
+    /// table says where, for v2 and for a v1 controller.
+    #[test]
+    fn test_cgroup_found_at_a_non_standard_mount() {
+        let tables = Tables {
+            memberships: b"7:memory:/app\n0::/app\n".to_vec(),
+            mounts: b"40 1 0:30 / /run/cg2 rw - cgroup2 none rw\n\
+                      41 1 0:31 / /opt/cgroup/mem rw - cgroup none rw,memory\n"
+                .to_vec(),
+        };
+        let unified = find(&tables, Hierarchy::Unified).unwrap();
+        assert_eq!(
+            (unified.mount.as_str(), unified.leaf.as_str()),
+            ("/run/cg2", "/run/cg2/app")
+        );
+        let memory = find(&tables, Hierarchy::V1("memory")).unwrap();
+        assert_eq!(memory.leaf, "/opt/cgroup/mem/app");
+        assert_eq!(find(&tables, Hierarchy::V1("cpu")), None);
+    }
+
+    /// E-8: `/proc/self/cgroup` cannot be read (here a directory stands in its
+    /// place): no cgroup, so the host's memory, and no error.
+    #[test]
+    fn test_cgroups_unreadable_membership_gives_host_values() {
+        let t = crate::linux::hostile::Tree::new("cgroup-unreadable");
+        t.mkdir("/proc/self/cgroup");
+        t.file(
+            "/proc/self/mountinfo",
+            "1 0 0:1 / /sys/fs/cgroup rw - cgroup2 cgroup2 rw\n",
+        );
+        t.file("/sys/fs/cgroup/memory.max", "268435456\n");
+        t.file(
+            "/proc/meminfo",
+            "MemTotal: 4194304 kB\nMemFree: 1048576 kB\nMemAvailable: 2097152 kB\n",
+        );
+        let root = t.root();
+        let cg = Cgroups::resolve(&root);
+        assert_eq!(cg, Cgroups::default());
+        let paths = super::super::mem::MemPaths::new(&cg);
+        let m = crate::mem::from_raw(
+            super::super::mem::read(&root, paths.as_ref(), false, crate::mem::MemWant::ALL)
+                .unwrap(),
+        );
+        assert_eq!(m.source, crate::mem::MemorySource::Host);
+        assert_eq!(m.total, crate::Bytes::new(4 << 30));
+    }
 }

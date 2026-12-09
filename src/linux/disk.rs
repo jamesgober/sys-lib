@@ -55,7 +55,10 @@ const NETWORK: &[&[u8]] = &[
     b"smb3",
     b"smbfs",
     b"fuse.sshfs",
+    // WSL 2's Windows drives (E-44).
     b"9p",
+    // WSL 1's Windows drives: no statfs magic of its own to go by (E-44).
+    b"drvfs",
     b"afs",
     b"ceph",
     b"glusterfs",
@@ -152,6 +155,18 @@ fn medium(root: &Root, source: &[u8]) -> DiskKind {
 /// `disk::list` budget still answers; only the bytes read are bounded.
 pub(crate) fn holding(root: &Root, path: &Path) -> Result<Option<MountEntry>> {
     holding_at(root, "/proc/self/mountinfo", path)
+}
+
+/// The network filesystem holding `path` (absolute and resolved), by the
+/// type name mountinfo gives it, for a filesystem whose `statfs` magic says
+/// nothing (WSL 1's `drvfs`, E-44). `None` when the mount is local or unknown.
+#[cfg(feature = "guard")]
+pub(crate) fn network_holding(root: &Root, path: &Path) -> Option<&'static str> {
+    let m = holding(root, path).ok()??;
+    NETWORK
+        .iter()
+        .find(|name| **name == m.filesystem.as_bytes())
+        .and_then(|name| std::str::from_utf8(name).ok())
 }
 
 /// The bytes [`holding`] reads at most: the default `disk::list` budget.
@@ -389,6 +404,30 @@ mod tests {
         let m = holding(&root, Path::new("/m/12/x")).unwrap().unwrap();
         assert_eq!(m.mount_point, Path::new("/m/12"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// E-44: WSL 1's `drvfs` and WSL 2's `9p` Windows drives are network
+    /// filesystems for the guard, found by their mountinfo type name.
+    #[cfg(feature = "guard")]
+    #[test]
+    fn test_linux_disk_wsl_windows_drives_are_network() {
+        let t = crate::linux::hostile::Tree::new("wsl1-drvfs");
+        t.file(
+            "/proc/self/mountinfo",
+            concat!(
+                "1 0 0:1 / / rw - lxfs rootfs rw\n",
+                "2 1 0:2 / /mnt/c rw,noatime - drvfs C: rw\n",
+                "3 1 0:3 / /mnt/d rw - 9p drvfs rw,aname=drvfs;path=D:\n",
+            ),
+        );
+        let root = t.root();
+        assert_eq!(
+            network_holding(&root, Path::new("/mnt/c/run")),
+            Some("drvfs")
+        );
+        assert_eq!(network_holding(&root, Path::new("/mnt/d/x")), Some("9p"));
+        assert_eq!(network_holding(&root, Path::new("/home/me")), None);
+        assert_eq!(network_holding(&root, Path::new("/mnt/cc")), None);
     }
 
     #[test]
