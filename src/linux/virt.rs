@@ -113,14 +113,8 @@ fn runtime_in_cgroup(data: &str) -> Option<Container> {
 }
 
 fn container(root: &Root, v: &mut Virtualization) {
-    // systemd under WSL says `wsl` here: a VM, not a container.
-    if let Some(name) = root
-        .text("/run/systemd/container")
-        .filter(|n| n.trim() != "wsl")
-    {
-        v.fired("/run/systemd/container", Strong);
-        v.container = Some(runtime(&name));
-    }
+    // What the runtime itself writes or sets up comes first; the first check
+    // that names a runtime wins.
     if root.exists("/run/.containerenv") {
         v.fired("/run/.containerenv", Strong);
         v.container.get_or_insert(Container::Podman);
@@ -141,8 +135,35 @@ fn container(root: &Root, v: &mut Virtualization) {
         v.fired("/proc/vz", Strong);
         v.container.get_or_insert(Container::OpenVz);
     }
+    let mounts = root
+        .read(
+            "/proc/self/mountinfo",
+            super::FILE_LIMIT,
+            "mounts",
+            "/proc/self/mountinfo",
+        )
+        .map(|data| mounts_in(&data))
+        .unwrap_or_default();
+    // Where the checks above say nothing, the mount table names the runtime:
+    // a pod on cgroup v2 with a cgroup namespace shows `0::/` in
+    // /proc/1/cgroup, and containerd writes no marker file.
+    if let Some((c, check)) = mounts.runtime {
+        v.fired(check, Strong);
+        v.container.get_or_insert(c);
+    }
+    // systemd-nspawn, Podman, and LXC write this at start, but images carry it
+    // too: Ubuntu's say `docker` wherever they run, a Kubernetes pod included.
+    // So it names the runtime only when nothing above did. systemd under WSL
+    // says `wsl` here: a VM, not a container.
+    if let Some(name) = root
+        .text("/run/systemd/container")
+        .filter(|n| n.trim() != "wsl")
+    {
+        v.fired("/run/systemd/container", Strong);
+        v.container.get_or_insert(runtime(&name));
+    }
     // WSL and live images boot from an overlay too.
-    if overlay_root(root) {
+    if mounts.overlay_root {
         v.fired("overlay root", Weak);
         if v.wsl.is_none() {
             v.container.get_or_insert(Container::Other);
@@ -150,20 +171,59 @@ fn container(root: &Root, v: &mut Virtualization) {
     }
 }
 
-/// An overlay filesystem at `/`: containers, and also some live images.
-fn overlay_root(root: &Root) -> bool {
-    root.read(
-        "/proc/self/mountinfo",
-        super::FILE_LIMIT,
-        "mounts",
-        "/proc/self/mountinfo",
-    )
-    .is_ok_and(|data| {
-        data.split(|&b| b == b'\n').any(|line| {
-            mountinfo::parse_line(line)
-                .is_some_and(|m| &*m.mount_point == b"/" && m.fstype == b"overlay")
-        })
-    })
+/// What `/proc/self/mountinfo` says about a container.
+#[derive(Debug, Default)]
+struct Mounts {
+    /// An overlay filesystem at `/`: containers, and also some live images.
+    overlay_root: bool,
+    /// The runtime the mounts name, and the check that named it.
+    runtime: Option<(Container, &'static str)>,
+}
+
+fn mounts_in(data: &[u8]) -> Mounts {
+    let mut overlay_root = false;
+    let mut layers = None;
+    let mut kubelet = false;
+    for m in mountinfo::mounts(data) {
+        match &*m.mount_point {
+            b"/" if m.fstype == b"overlay" => {
+                overlay_root = true;
+                layers = runtime_in_layers(m.super_options);
+            }
+            // The kubelet writes a pod's hosts file in its own directory and
+            // the runtime binds it in.
+            b"/etc/hosts" | b"/etc/hostname" if has(&m.root, b"/kubelet/pods/") => {
+                kubelet = true;
+            }
+            _ => {}
+        }
+    }
+    let runtime = if kubelet {
+        Some((Container::Containerd, "kubelet pod mounts"))
+    } else {
+        layers.map(|c| (c, "overlay root layers"))
+    };
+    Mounts {
+        overlay_root,
+        runtime,
+    }
+}
+
+/// The runtime whose state directory holds the overlay root's layers.
+fn runtime_in_layers(options: &[u8]) -> Option<Container> {
+    // Docker first: with its containerd image store the layers sit under
+    // Docker's directory and still carry containerd's snapshotter name.
+    if has(options, b"/var/lib/docker/") {
+        Some(Container::Docker)
+    } else if has(options, b"io.containerd.snapshotter") {
+        Some(Container::Containerd)
+    } else {
+        None
+    }
+}
+
+fn has(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
 }
 
 fn kubernetes(root: &Root, env: Env, v: &mut Virtualization) {
@@ -237,6 +297,59 @@ mod tests {
             .filter(|e| e.check.contains("KUBERNETES"))
             .collect();
         assert_eq!(e[0].strength, Strength::Weak);
+    }
+
+    #[test]
+    fn test_virt_kubernetes_pod_on_cgroup2_names_containerd() {
+        // A kind pod: no marker file and `0::/` in /proc/1/cgroup, so only the
+        // mounts name the runtime.
+        let pod = concat!(
+            "1046 939 0:186 / / rw,relatime master:400 - overlay overlay rw,",
+            "lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/22/fs,",
+            "upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/31/fs\n",
+            "1060 1046 254:1 /docker/volumes/4f0e/_data/lib/kubelet/pods/9c1d/etc-hosts ",
+            "/etc/hosts rw,relatime - ext4 /dev/vda1 rw\n",
+        );
+        let m = mounts_in(pod.as_bytes());
+        assert!(m.overlay_root);
+        assert_eq!(
+            m.runtime,
+            Some((Container::Containerd, "kubelet pod mounts"))
+        );
+        // The layers alone say containerd too, and Docker's say Docker, even
+        // with its containerd image store.
+        let layers = "1 0 0:1 / / rw - overlay overlay rw,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/1/fs\n";
+        assert_eq!(
+            mounts_in(layers.as_bytes()).runtime,
+            Some((Container::Containerd, "overlay root layers"))
+        );
+        let docker = "1 0 0:1 / / rw - overlay overlay rw,lowerdir=/var/lib/docker/containerd/daemon/io.containerd.snapshotter.v1.overlayfs/snapshots/1/fs\n";
+        assert_eq!(
+            mounts_in(docker.as_bytes()).runtime.map(|r| r.0),
+            Some(Container::Docker)
+        );
+        // A live image's overlay names nothing.
+        let live =
+            "1 0 0:1 / / rw - overlay overlay rw,lowerdir=/run/live/rootfs/filesystem.squashfs\n";
+        let m = mounts_in(live.as_bytes());
+        assert!(m.overlay_root);
+        assert_eq!(m.runtime, None);
+        // The image's own /run/systemd/container says `docker` (Ubuntu's do);
+        // the pod's mounts win over it.
+        let tree = crate::linux::hostile::Tree::new("kind-pod");
+        tree.file("/run/systemd/container", "docker\n");
+        tree.file("/proc/1/cgroup", "0::/\n");
+        tree.file("/proc/self/mountinfo", pod);
+        let v = detect(&tree.root(), None, Env::default());
+        assert_eq!(v.container, Some(Container::Containerd), "{v:?}");
+        // Alone, the file still names the runtime.
+        let tree = crate::linux::hostile::Tree::new("nspawn");
+        tree.file("/run/systemd/container", "systemd-nspawn\n");
+        let v = detect(&tree.root(), None, Env::default());
+        assert_eq!(v.container, Some(Container::SystemdNspawn));
+        let v = run("docker-cgroup2-limited", None);
+        assert_eq!(v.container, Some(Container::Docker));
+        assert!(v.evidence.iter().any(|e| e.check == "overlay root layers"));
     }
 
     #[test]
