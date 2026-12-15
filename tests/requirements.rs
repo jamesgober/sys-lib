@@ -5,20 +5,23 @@
 //! instead; `docs/STABILITY-1.0.md` lists every requirement with its test.
 
 use std::{
-    env, fs,
-    path::PathBuf,
-    thread,
+    env, thread,
     time::{Duration, Instant},
 };
+#[cfg(feature = "guard")]
+use std::{fs, path::PathBuf};
 
+#[cfg(feature = "instance")]
+use sys_lib::Instance;
+#[cfg(feature = "guard")]
+use sys_lib::process::Guard;
 use sys_lib::{
-    self as sys, Bytes, Error, Instance, Percent, Units, cpu, disk, mem, net,
+    self as sys, Bytes, Error, Percent, Units, cpu, disk, mem, net,
     os::{self, FormFactor},
-    power,
-    process::{self, Guard},
-    virt,
+    power, process, virt,
 };
 
+#[cfg(feature = "guard")]
 fn scratch(tag: &str) -> PathBuf {
     let dir = env::temp_dir().join(format!("sys-lib-req-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -318,6 +321,7 @@ fn test_fr_17_battery_is_the_systems() {
 /// FR-18: the guard holds an exclusive lock, refuses a second holder with an
 /// actionable error, and frees the lock when dropped. `tests/guard.rs` covers
 /// a killed holder and the process-wide settings.
+#[cfg(feature = "guard")]
 #[test]
 fn test_fr_18_guard_lock_is_exclusive_and_actionable() {
     let dir = scratch("guard");
@@ -358,6 +362,7 @@ fn test_fr_19_build_info_is_the_applications() {
 }
 
 /// FR-20: one instance per process, the same for every caller and thread.
+#[cfg(feature = "instance")]
 #[test]
 fn test_fr_20_instance_is_one_per_process() {
     let here = Instance::start();
@@ -518,7 +523,9 @@ fn test_nfr_14_public_types_are_send_and_sync() {
     both::<net::Interface>();
     both::<virt::Virtualization>();
     both::<power::Battery>();
+    #[cfg(feature = "instance")]
     both::<Instance>();
+    #[cfg(feature = "guard")]
     both::<Guard>();
     both::<sys::Summary>();
     send::<cpu::Sampler>();
