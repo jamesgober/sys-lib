@@ -147,6 +147,7 @@ impl Features {
 
     /// Whether `feature` is in the set.
     #[must_use]
+    #[inline]
     pub fn contains(&self, feature: Feature) -> bool {
         self.bits & Self::bit(feature) != 0
     }
@@ -237,6 +238,7 @@ fn detect() -> Features {
 /// println!("features: {}", sys_lib::cpu::features());
 /// ```
 #[must_use]
+#[inline]
 pub fn features() -> &'static Features {
     static FEATURES: OnceLock<Features> = OnceLock::new();
     FEATURES.get_or_init(detect)
@@ -254,6 +256,7 @@ pub fn features() -> &'static Features {
 /// }
 /// ```
 #[must_use]
+#[inline]
 pub fn has(feature: Feature) -> bool {
     features().contains(feature)
 }

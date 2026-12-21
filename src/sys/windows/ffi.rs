@@ -380,6 +380,66 @@ layout!(SystemProcessorPerformanceInformation, size = 48, align = 8);
 /// `SYSTEM_INFORMATION_CLASS::SystemProcessorPerformanceInformation` (winternl.h).
 pub(crate) const SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION: i32 = 8;
 
+/// `SYSTEM_PERFORMANCE_INFORMATION`, the 312-byte form every Windows NT
+/// release fills (winternl.h declares it as `BYTE Reserved1[312]`; newer
+/// releases append fields past it and still accept this length). The fields
+/// up to the write counts are named, in the order the kernel has kept since
+/// NT 4: the Memory performance counters read the same structure (Page
+/// Faults/sec is `page_fault_count`, Pages Input/sec `page_read_count`, Page
+/// Reads/sec `page_read_io_count`, Pages Output/sec `dirty_pages_write_count`,
+/// Page Writes/sec `dirty_write_io_count`). No header checks the offsets, so
+/// `tests/live.rs` compares the values with those counters. Every count is a
+/// 32-bit value that wraps.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct SystemPerformanceInformation {
+    pub(crate) idle_process_time: i64,
+    pub(crate) io_read_transfer_count: i64,
+    pub(crate) io_write_transfer_count: i64,
+    pub(crate) io_other_transfer_count: i64,
+    pub(crate) io_read_operation_count: u32,
+    pub(crate) io_write_operation_count: u32,
+    pub(crate) io_other_operation_count: u32,
+    pub(crate) available_pages: u32,
+    pub(crate) committed_pages: u32,
+    pub(crate) commit_limit: u32,
+    pub(crate) peak_commitment: u32,
+    pub(crate) page_fault_count: u32,
+    pub(crate) copy_on_write_count: u32,
+    pub(crate) transition_count: u32,
+    pub(crate) cache_transition_count: u32,
+    pub(crate) demand_zero_count: u32,
+    pub(crate) page_read_count: u32,
+    pub(crate) page_read_io_count: u32,
+    pub(crate) cache_read_count: u32,
+    pub(crate) cache_io_count: u32,
+    pub(crate) dirty_pages_write_count: u32,
+    pub(crate) dirty_write_io_count: u32,
+    pub(crate) mapped_pages_write_count: u32,
+    pub(crate) mapped_write_io_count: u32,
+    /// Pool, system code, cache manager, and scheduler counters, unread.
+    pub(crate) rest: [u32; 50],
+}
+layout!(SystemPerformanceInformation, size = 312, align = 8);
+
+/// The offsets of the fields sys-lib reads, as the NT headers have them.
+const _: () = {
+    use core::mem::offset_of;
+    type S = SystemPerformanceInformation;
+    assert!(offset_of!(S, available_pages) == 44);
+    assert!(offset_of!(S, page_fault_count) == 60);
+    assert!(offset_of!(S, page_read_count) == 80);
+    assert!(offset_of!(S, page_read_io_count) == 84);
+    assert!(offset_of!(S, dirty_pages_write_count) == 96);
+    assert!(offset_of!(S, dirty_write_io_count) == 100);
+    assert!(offset_of!(S, mapped_pages_write_count) == 104);
+    assert!(offset_of!(S, mapped_write_io_count) == 108);
+    assert!(offset_of!(S, rest) == 112);
+};
+
+/// `SYSTEM_INFORMATION_CLASS::SystemPerformanceInformation` (winternl.h).
+pub(crate) const SYSTEM_PERFORMANCE_INFORMATION: i32 = 2;
+
 /// `TOKEN_ELEVATION` (winnt.h).
 #[repr(C)]
 pub(crate) struct TokenElevation {
@@ -1869,6 +1929,13 @@ mod tests {
         assert!(OPEN_EXISTING == fs::OPEN_EXISTING);
         assert!(LOW_MEMORY_RESOURCE_NOTIFICATION == mem::LowMemoryResourceNotification);
         assert!(SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION == 8);
+        assert!(SYSTEM_PERFORMANCE_INFORMATION == 2);
+        // windows-sys has the size only (reserved bytes); the field offsets
+        // are checked against Microsoft's own counters in tests/live.rs.
+        assert!(
+            core::mem::size_of::<SystemPerformanceInformation>()
+                == core::mem::size_of::<wp::SYSTEM_PERFORMANCE_INFORMATION>()
+        );
         assert!(AF_UNSPEC == ws::AF_UNSPEC as u32);
         assert!(IF_TYPE_ETHERNET_CSMACD == ip::IF_TYPE_ETHERNET_CSMACD);
         assert!(IF_TYPE_SOFTWARE_LOOPBACK == ip::IF_TYPE_SOFTWARE_LOOPBACK);

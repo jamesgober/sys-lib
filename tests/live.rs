@@ -531,6 +531,98 @@ fn test_live_macos_memory_disk_load_and_uptime_match_the_tools() {
     }
 }
 
+/// Every value of `"key" : "value"` in `system_profiler -json` output, in order.
+#[cfg(target_os = "macos")]
+fn json_strings<'a>(json: &'a str, key: &str) -> Vec<&'a str> {
+    let pattern = format!("\"{key}\" : \"");
+    json.lines()
+        .filter_map(|line| {
+            let rest = line.trim().strip_prefix(&pattern)?;
+            rest.strip_suffix("\",").or_else(|| rest.strip_suffix('"'))
+        })
+        .collect()
+}
+
+/// `system_profiler`'s "3 GB" or "512 MB" in bytes; `None` for an empty slot.
+#[cfg(target_os = "macos")]
+fn profiler_size(text: &str) -> Option<u64> {
+    let (n, unit) = text.split_once(' ')?;
+    let n: u64 = n.parse().ok()?;
+    match unit {
+        "GB" => Some(n << 30),
+        "MB" => Some(n << 20),
+        _ => None,
+    }
+}
+
+/// An Intel Mac publishes its SMBIOS table in the IORegistry; the modules and
+/// the Boot ROM version come from it and match `system_profiler`. Apple
+/// silicon has no table, and the modules stay `Unsupported`.
+#[cfg(target_os = "macos")]
+#[test]
+fn test_live_macos_modules_and_firmware_match_system_profiler() {
+    use sys_lib::{Error, mem};
+    let Some(ioreg) = need("ioreg", &["-c", "AppleSMBIOS", "-r", "-d1", "-w0"]) else {
+        return;
+    };
+    let has_table = ioreg.contains("\"SMBIOS\" = <");
+    let modules = mem::modules();
+    if !has_table {
+        assert!(
+            matches!(modules, Err(Error::Unsupported { .. })),
+            "{modules:?}"
+        );
+        return;
+    }
+    assert_eq!(cpu::native_arch(), cpu::Arch::X86_64);
+    let modules = modules.expect("the SMBIOS table is published");
+    if let Some(json) = need("system_profiler", &["SPMemoryDataType", "-json"]) {
+        let sizes: Vec<u64> = json_strings(&json, "dimm_size")
+            .into_iter()
+            .filter_map(profiler_size)
+            .collect();
+        let found: Vec<u64> = modules.iter().map(|m| m.size.raw()).collect();
+        assert_eq!(found, sizes, "{modules:?}");
+        let speeds: Vec<u32> = json_strings(&json, "dimm_speed")
+            .into_iter()
+            .filter_map(|s| s.strip_suffix(" MHz")?.parse().ok())
+            .collect();
+        if speeds.len() == modules.len() {
+            let found: Vec<u32> = modules.iter().filter_map(|m| m.speed_mts).collect();
+            assert_eq!(found, speeds, "{modules:?}");
+        }
+        eprintln!("modules: {modules:?}");
+    }
+    let firmware = host::firmware().expect("an Intel Mac's firmware is UEFI");
+    if let Some(json) = need("system_profiler", &["SPHardwareDataType", "-json"]) {
+        let rom = json_strings(&json, "boot_rom_version");
+        let rom = rom
+            .first()
+            .expect("system_profiler shows the Boot ROM version");
+        let version = firmware.version.expect("SMBIOS type 0 has a version");
+        // Before 2017 `system_profiler` shortens the version, leaving out
+        // ".88Z" and the build date (MBP112.88Z.0138.B17.1602221600).
+        assert!(
+            version == *rom || version.replace(".88Z", "").starts_with(rom),
+            "{version} vs {rom}"
+        );
+        eprintln!("firmware: {version}, date {:?}", firmware.date);
+    }
+    let node = tool(
+        "ioreg",
+        &["-p", "IODeviceTree", "-r", "-d1", "-n", "rom", "-w0"],
+    );
+    let date = node.as_deref().and_then(|text| {
+        let rest = text.split("\"release-date\" = <\"").nth(1)?;
+        let date = rest.split('"').next()?;
+        let [m, d, y]: [&str; 3] = date.split('/').collect::<Vec<_>>().try_into().ok()?;
+        Some(format!("{y}-{m:0>2}-{d:0>2}"))
+    });
+    if let Some(date) = date {
+        assert_eq!(firmware.date, Some(date.as_str()));
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn test_live_windows_memory_disk_and_uptime_match_cim_and_dotnet() {
@@ -740,8 +832,9 @@ fn test_live_windows_network_matches_cim() {
     let script = r#"$up = @(Get-NetIPInterface -ConnectionState Connected | ForEach-Object InterfaceIndex | Sort-Object -Unique);
         $s = @(Get-DnsClientServerAddress | Where-Object { $up -contains $_.InterfaceIndex } | ForEach-Object ServerAddresses | Sort-Object -Unique);
         $r = @(Get-NetRoute -DestinationPrefix 0.0.0.0/0 -ErrorAction SilentlyContinue | ForEach-Object ifIndex);
-        "$($s -join ' ')"; "$($r -join ' ')"; "end""#;
-    let Some(v) = cim_lines(script, 3) else {
+        $r6 = @(Get-NetRoute -DestinationPrefix ::/0 -ErrorAction SilentlyContinue | ForEach-Object ifIndex);
+        "$($s -join ' ')"; "$($r -join ' ')"; "$($r6 -join ' ')"; "end""#;
+    let Some(v) = cim_lines(script, 4) else {
         return;
     };
     let site_local = "fec0:0:0:ffff::";
@@ -756,10 +849,15 @@ fn test_live_windows_network_matches_cim() {
     ours.sort_unstable();
     assert_eq!(ours, cim, "DNS servers");
 
-    let routes: Vec<u32> = v[1]
-        .split_whitespace()
-        .map(|s| s.parse().unwrap())
-        .collect();
+    // The IPv4 default routes, or the IPv6 ones on a machine with no IPv4
+    // default route (D-058).
+    let ids = |line: &str| -> Vec<u32> {
+        line.split_whitespace()
+            .map(|s| s.parse().unwrap())
+            .collect()
+    };
+    let (v4, v6) = (ids(&v[1]), ids(&v[2]));
+    let routes = if v4.is_empty() { v6 } else { v4 };
     match net::primary().unwrap() {
         Some(i) => assert!(routes.contains(&i.index), "{} not in {routes:?}", i.index),
         None => assert!(routes.is_empty(), "{routes:?}"),
@@ -803,6 +901,116 @@ fn test_live_windows_zone_locale_power_and_sessions_match_dotnet_and_cim() {
                 ours.len()
             );
         }
+    }
+}
+
+/// The paging counters a fresh `mem::Sampler` holds, read from its `Debug`
+/// output (the cumulative values are not public): swap in and out in bytes,
+/// and the major faults.
+#[cfg(windows)]
+fn sampler_counters(sampler: &sys_lib::mem::Sampler) -> [u64; 3] {
+    let text = format!("{sampler:?}");
+    let field = |name: &str| -> u64 {
+        let start = text
+            .find(name)
+            .unwrap_or_else(|| panic!("{name} in {text}"))
+            + name.len();
+        let digits: String = text[start..]
+            .trim_start_matches("Some(")
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits
+            .parse()
+            .unwrap_or_else(|_| panic!("{name} in {text}"))
+    };
+    [
+        field("swap_in: "),
+        field("swap_out: "),
+        field("major_faults: "),
+    ]
+}
+
+/// Checks the layout of `SYSTEM_PERFORMANCE_INFORMATION`, which no header
+/// declares (D-049): the cumulative counters behind `mem::Sampler` lie between
+/// two readings of Windows' own Memory counters taken just before and just
+/// after it. The counters are read through `PerformanceCounter.RawValue`, the
+/// same raw values `Win32_PerfRawData_PerfOS_Memory` returns, without the WMI
+/// performance adapter, which can stall for minutes on a busy machine. Each
+/// value is a 32-bit count, so the comparison is modulo 2^32.
+#[cfg(windows)]
+#[test]
+fn test_live_windows_paging_counters_match_the_memory_counters() {
+    use std::{
+        io::{BufRead as _, BufReader, Write as _},
+        process::Stdio,
+        sync::mpsc,
+        time::Duration,
+    };
+
+    use sys_lib::mem;
+    let script = "$c = 'Pages Input/sec', 'Pages Output/sec', 'Page Reads/sec' | \
+        ForEach-Object { New-Object System.Diagnostics.PerformanceCounter('Memory', $_) }; \
+        $r = { ($c | ForEach-Object { $_.RawValue }) -join ' ' }; \
+        [Console]::Out.WriteLine((& $r)); [Console]::Out.Flush(); \
+        [void][Console]::In.ReadLine(); \
+        [Console]::Out.WriteLine((& $r)); [Console]::Out.Flush()";
+    let on_ci = std::env::var_os("CI").is_some();
+    let Ok(mut child) = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+    else {
+        assert!(!on_ci, "powershell is missing on CI");
+        eprintln!("skipped: powershell is not available here");
+        return;
+    };
+    let stdout = child.stdout.take().unwrap();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            if tx.send(line.unwrap_or_default()).is_err() {
+                break;
+            }
+        }
+    });
+    let next = || -> Option<[u64; 3]> {
+        let line = rx.recv_timeout(Duration::from_secs(120)).ok()?;
+        let v: Vec<u64> = line
+            .split_whitespace()
+            .map(|s| s.parse().unwrap())
+            .collect();
+        Some(v.try_into().unwrap_or_else(|v| panic!("{v:?}")))
+    };
+    let Some(before) = next() else {
+        let _ = child.kill();
+        assert!(!on_ci, "the Memory counters did not answer");
+        eprintln!("skipped: the Memory counters did not answer");
+        return;
+    };
+    let sampler = mem::Sampler::new().unwrap();
+    child.stdin.as_mut().unwrap().write_all(b"\n").unwrap();
+    let after = next().expect("the second reading");
+    let _ = child.wait();
+
+    let page = mem::page_size() as u64;
+    let [swap_in, swap_out, major] = sampler_counters(&sampler);
+    assert_eq!(swap_in % page, 0);
+    assert_eq!(swap_out % page, 0);
+    let ours = [swap_in / page, swap_out / page, major];
+    let names = ["Pages Input/sec", "Pages Output/sec", "Page Reads/sec"];
+    for (i, name) in names.iter().enumerate() {
+        let wrap = |n: u64| n & u64::from(u32::MAX);
+        let since = wrap(ours[i].wrapping_sub(before[i]));
+        let window = wrap(after[i].wrapping_sub(before[i]));
+        assert!(
+            since <= window,
+            "{name}: ours {} outside {} to {}",
+            ours[i],
+            before[i],
+            after[i]
+        );
     }
 }
 

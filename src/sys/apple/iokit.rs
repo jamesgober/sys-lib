@@ -376,6 +376,17 @@ impl Io {
     }
 }
 
+/// Calls `f` with the raw SMBIOS table, the `SMBIOS` property of the
+/// `AppleSMBIOS` service, which Intel Macs publish; `None` where there is none
+/// (Apple silicon has no SMBIOS). The table holds serial numbers: callers
+/// read the structures they need and keep nothing else.
+pub(super) fn smbios<T>(f: impl FnOnce(&[u8]) -> T) -> Option<T> {
+    let key = Cf::string("SMBIOS table", "SMBIOS").ok()?;
+    let value = Io::service(c"AppleSMBIOS")?.property(&key)?;
+    let table = value.get().data()?;
+    Some(f(table))
+}
+
 impl Drop for Io {
     fn drop(&mut self) {
         // SAFETY: this value owns the object, released once.

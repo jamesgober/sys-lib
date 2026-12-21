@@ -59,6 +59,12 @@ pub(crate) fn cpu_counts() -> (Option<usize>, Option<usize>) {
     (None, None)
 }
 
+/// The physical cores alone, for the first `cpu::physical()`: the same value
+/// as `cpu_counts().0`.
+pub(crate) fn cpu_cores() -> Option<usize> {
+    cpu_counts().0
+}
+
 pub(crate) fn cpu_identity() -> CpuIdentity {
     CpuIdentity {
         raw_name: None,

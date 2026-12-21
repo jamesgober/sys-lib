@@ -236,34 +236,81 @@ pub(crate) fn kind_from(
     }
 }
 
+/// Which of an interface's sysfs files the caller still needs. The live
+/// listing has the running flag from `getifaddrs` already (the kernel sets
+/// `IFF_RUNNING` exactly when the operational state is up or unknown, which is
+/// what `operstate` would say), and a MAC kind matters only for an interface
+/// that has a MAC.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Need {
+    pub(crate) mac_kind: bool,
+    pub(crate) running: bool,
+}
+
+impl Need {
+    /// Every file: a fixture, where nothing else is known.
+    #[cfg(test)]
+    pub(crate) const ALL: Self = Self {
+        mac_kind: true,
+        running: true,
+    };
+}
+
+/// ARPHRD_LOOPBACK (if_arp.h): the loopback device has no link speed, and
+/// its `speed` file is always an error.
+const ARPHRD_LOOPBACK: u16 = 772;
+
+/// One file under `/sys/class/net/<name>/`, trimmed and handed to `f` from a
+/// stack buffer; `None` when it is missing, unreadable, or `f` says so.
+fn attribute<T>(
+    root: &Root,
+    name: &[u8],
+    file: &str,
+    f: impl FnOnce(&[u8]) -> Option<T>,
+) -> Option<T> {
+    let mut buf = [0u8; 96];
+    let path = join_name(&mut buf, "/sys/class/net/", name, file)?;
+    root.with(path, "interface", "/sys/class/net", |d| f(trim(d)))
+        .ok()
+        .flatten()
+}
+
 /// One interface's details from `/sys/class/net/<name>/`: MAC assignment type
 /// (E-54), Wi-Fi and bridge markers, whether a device backs it, the
 /// operational state, MTU, and speed (E-58: `-1` or an error is unknown).
-pub(crate) fn details(root: &Root, name: &[u8], arphrd: Option<u16>) -> Details {
+/// Files `need` leaves out are not read and come back `None`.
+pub(crate) fn details(root: &Root, name: &[u8], arphrd: Option<u16>, need: Need) -> Details {
     if !valid_name(name) {
         return Details::default();
     }
-    let mut buf = [0u8; 96];
-    let mut text = |file: &str| -> Option<String> {
-        let p = join_name(&mut buf, "/sys/class/net/", name, file)?;
-        root.text(p)
+    let mac_kind = if need.mac_kind {
+        attribute(root, name, "/addr_assign_type", |t| match t {
+            b"0" => Some(MacKind::Permanent),
+            b"1" => Some(MacKind::Random),
+            b"2" | b"3" => Some(MacKind::Unknown),
+            _ => None,
+        })
+    } else {
+        None
     };
-    let mac_kind = text("/addr_assign_type").and_then(|t| match t.as_str() {
-        "0" => Some(MacKind::Permanent),
-        "1" => Some(MacKind::Random),
-        "2" | "3" => Some(MacKind::Unknown),
-        _ => None,
-    });
-    let running = text("/operstate").map(|s| s == "up" || s == "unknown");
-    let mtu = text("/mtu").and_then(|t| u32::try_from(parse_u64(t.as_bytes())?).ok());
-    let speed_mbps = text("/speed")
-        .and_then(|t| parse_u64(trim(t.as_bytes())))
-        .filter(|&s| s > 0 && s < 4_000_000);
+    let running = if need.running {
+        attribute(root, name, "/operstate", |s| {
+            Some(s == b"up" || s == b"unknown")
+        })
+    } else {
+        None
+    };
+    let mtu = attribute(root, name, "/mtu", |t| u32::try_from(parse_u64(t)?).ok());
     let arphrd =
-        arphrd.or_else(|| text("/type").and_then(|t| u16::try_from(parse_u64(t.as_bytes())?).ok()));
-    let mut buf2 = [0u8; 96];
+        arphrd.or_else(|| attribute(root, name, "/type", |t| u16::try_from(parse_u64(t)?).ok()));
+    let speed_mbps = if arphrd == Some(ARPHRD_LOOPBACK) {
+        None
+    } else {
+        attribute(root, name, "/speed", parse_u64).filter(|&s| s > 0 && s < 4_000_000)
+    };
+    let mut buf = [0u8; 96];
     let mut exists = |file: &str| {
-        join_name(&mut buf2, "/sys/class/net/", name, file).is_some_and(|p| root.exists(p))
+        join_name(&mut buf, "/sys/class/net/", name, file).is_some_and(|p| root.exists(p))
     };
     let wireless = exists("/wireless") || exists("/phy80211");
     let bridge = exists("/bridge");
@@ -313,12 +360,15 @@ mod tests {
     #[test]
     fn test_linux_net_details_from_a_fixture() {
         let root = fixtures::root("wsl2");
-        let d = details(&root, b"eth0", None);
+        let d = details(&root, b"eth0", None, Need::ALL);
         assert_eq!(d.kind, Some(InterfaceKind::Ethernet));
         assert!(d.is_physical && d.mtu.is_some());
-        let lo = details(&root, b"lo", None);
+        let lo = details(&root, b"lo", None, Need::ALL);
         assert_eq!(lo.kind, Some(InterfaceKind::Loopback));
-        assert_eq!(details(&root, b"../../etc", None), Details::default());
+        assert_eq!(
+            details(&root, b"../../etc", None, Need::ALL),
+            Details::default()
+        );
     }
 
     /// E-54: a MAC the kernel marks as randomly assigned (`addr_assign_type`
@@ -332,17 +382,20 @@ mod tests {
         t.file("/sys/class/net/eth0/addr_assign_type", "0\n");
         t.file("/sys/class/net/eth0/speed", "1000\n");
         let root = t.root();
-        let wlan = details(&root, b"wlan0", Some(1));
+        let wlan = details(&root, b"wlan0", Some(1), Need::ALL);
         assert_eq!(
             (wlan.mac_kind, wlan.speed_mbps),
             (Some(MacKind::Random), None)
         );
-        let eth = details(&root, b"eth0", Some(1));
+        let eth = details(&root, b"eth0", Some(1), Need::ALL);
         assert_eq!(
             (eth.mac_kind, eth.speed_mbps),
             (Some(MacKind::Permanent), Some(1000))
         );
-        assert_eq!(details(&root, b"tun0", Some(65534)).speed_mbps, None);
+        assert_eq!(
+            details(&root, b"tun0", Some(65534), Need::ALL).speed_mbps,
+            None
+        );
     }
 
     #[test]

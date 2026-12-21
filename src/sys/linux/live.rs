@@ -420,7 +420,11 @@ pub(crate) fn interfaces(options: &InterfaceOptions) -> Result<Vec<Interface>> {
         .map(|(mut iface, hatype)| {
             let name = iface.name.clone();
             if options.details {
-                let d = tree::net::details(&ROOT, name.as_bytes(), hatype);
+                let need = tree::net::Need {
+                    mac_kind: iface.mac.is_some(),
+                    running: false,
+                };
+                let d = tree::net::details(&ROOT, name.as_bytes(), hatype, need);
                 if let Some(kind) = d.kind {
                     iface.kind = kind;
                 }

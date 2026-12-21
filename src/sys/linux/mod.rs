@@ -97,16 +97,32 @@ fn android(facts: &mut OsFacts) {
     facts.name_source = crate::os::Source::SystemProperty;
 }
 
+/// The present CPUs, read once: `cpu::logical()` and the first
+/// `cpu::physical()` both start from them.
+fn present_cpus() -> Option<&'static crate::parse::cpu_list::CpuSet> {
+    static PRESENT: std::sync::OnceLock<Option<crate::parse::cpu_list::CpuSet>> =
+        std::sync::OnceLock::new();
+    PRESENT.get_or_init(|| tree::cpu::present(&ROOT)).as_ref()
+}
+
 pub(crate) fn cpu_logical() -> Option<usize> {
-    tree::cpu::logical(&ROOT).or_else(|| {
-        usize::try_from(ffi::sysconf(ffi::SC_NPROCESSORS_CONF))
-            .ok()
-            .filter(|&n| n > 0)
-    })
+    present_cpus()
+        .map(crate::parse::cpu_list::CpuSet::count)
+        .or_else(|| {
+            usize::try_from(ffi::sysconf(ffi::SC_NPROCESSORS_CONF))
+                .ok()
+                .filter(|&n| n > 0)
+        })
 }
 
 pub(crate) fn cpu_counts() -> (Option<usize>, Option<usize>) {
-    tree::cpu::counts(&ROOT)
+    tree::cpu::counts_over(&ROOT, present_cpus())
+}
+
+/// The physical cores alone: the first `cpu::physical()` does not read the
+/// package lists.
+pub(crate) fn cpu_cores() -> Option<usize> {
+    tree::cpu::cores_over(&ROOT, present_cpus())
 }
 
 pub(crate) fn cpu_identity() -> CpuIdentity {

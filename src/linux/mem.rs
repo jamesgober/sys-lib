@@ -401,6 +401,24 @@ mod tests {
         assert!(m.used <= m.total);
     }
 
+    /// The cgroup v1 swap limit from a real host with swap accounting on
+    /// (`docker run --memory=256m --memory-swap=384m`): `memory.memsw` is
+    /// memory plus swap, so the swap share is 128 MiB.
+    #[test]
+    fn test_linux_mem_cgroup_v1_swap_limit_is_memsw_minus_memory() {
+        let m = snapshot("docker-cgroup1-swap-limited");
+        assert_eq!(m.total, Bytes::from_mib(256));
+        assert_eq!(m.source, MemorySource::Cgroup1);
+        let limit = m.limit.unwrap();
+        assert_eq!(limit.hard, Bytes::from_mib(256));
+        assert_eq!(limit.soft, Some(Bytes::from_mib(200)));
+        assert_eq!(limit.swap, Some(Bytes::from_mib(128)));
+        assert_eq!(limit.source, LimitSource::Cgroup1);
+        // Without swap accounting there is no memsw file and no swap limit.
+        let without = snapshot("docker-cgroup1-limited").limit.unwrap();
+        assert_eq!(without.swap, None);
+    }
+
     /// E-42: WSL 2 memory is the utility VM's, reported as is.
     #[test]
     fn test_linux_mem_without_a_limit_is_the_host() {

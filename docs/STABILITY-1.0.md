@@ -43,18 +43,16 @@ The exit conditions from `dev/ROADMAP.md`, with where each one stands.
 
 Nothing here blocks the beta. Each item is either fixed before 1.0 or recorded here, with its reason, as a known limit of 1.x.
 
-**Readings below the speed bar.** The rows marked open in `docs/PERFORMANCE.md`, "Below the bar": macOS `mem::snapshot()` (0.7x to 0.8x) and `device::id` (0.2x to 0.5x); Linux Arm64 `net::interfaces()` (1.1x); Windows `os::name()` cold against os_info (0.7x); the cold `cpu::logical()` and `cpu::physical()` on Windows and macOS (a few microseconds); Linux `cpu::physical()` cold (1.0x).
+**Readings below the speed bar.** The rows marked open in `docs/PERFORMANCE.md`, "Below the bar": Windows `os::name()` cold against os_info (0.8x), and the cold `cpu::logical()` and `cpu::physical()` on macOS (a few microseconds of first-call cost). The others below 1.2x have a recorded reason: the same system call as the competitor, or a competitor that does less.
 
-**Footprint estimates missed.** NFR-13 estimated under 300 KiB and under 2 seconds of build time. The measurements are 337 to 670 KiB and 17 to 27 seconds (`docs/PERFORMANCE.md`, Footprint): the estimates counted a much smaller crate. The 1.0 audit either brings them down or replaces the estimates with the measured budget.
+**Footprint.** The NFR-13 estimates (300 KiB, 2 seconds) were replaced by a measured budget that the bench workflow enforces (D-128): at most 640 KiB with default features, 768 KiB with `device-id`, and a 10-second clean build, which only warns because build time varies on hosted runners. 0.9.2 measures 304 to 589 KiB, 337 to 685 KiB, and 3.3 to 8.1 seconds (one slow macOS Intel run took 16.8).
 
 **Gaps accepted during the build, to revisit.**
 
-- Windows per-core CPU usage past 64 CPUs or with several processor groups is `Unsupported` (the total stays correct), D-047.
-- Windows `mem::activity()` is `Unsupported`, D-049.
-- Windows `host::clock_sync()` is `Ok(None)`, D-054.
-- Windows combines several batteries into one, `net::primary()` is IPv4 only, and a NUMA node's memory is `None` on machines with several nodes, D-058.
-- macOS `mem::modules()` is `Unsupported` on Intel as well as Apple silicon, and the Intel firmware version is `None`, D-059.
-- The cgroup v1 swap limit is covered by unit tests only: no fixture machine has `memory.memsw`.
+- Windows per-core CPU usage past 64 CPUs or with several processor groups is `Unsupported` (the total stays correct), D-047. Checking it needs a Windows machine with more than 64 logical processors, or a VM split into processor groups with `bcdedit /set groupsize`.
+- Windows `host::clock_sync()` is `Ok(None)`, D-054. The Windows Time counters answer nothing where W32Time is stopped, as on a default desktop; a machine running it (a server or domain member) could show whether they can be believed.
+- Windows combines several batteries into one, and a NUMA node's memory is `None` on machines with several nodes, D-058 (`net::primary()` falls back to IPv6 since D-131). Checking them needs a laptop with two batteries and a machine (or VM) with two NUMA nodes.
+- macOS memory modules and the Intel firmware version are checked on a virtual Intel Mac only (D-135).
 
 **Edge cases short of a full test.**
 
@@ -115,7 +113,7 @@ Test names are unique; the file is given for tests outside `tests/requirements.r
 | NFR-10 | Linux, macOS, Windows first class in CI on stable and MSRV, x86_64 and aarch64; musl, 32-bit Windows, ... | CI jobs `Test`, `Check (target)`, `Test (target)`, `FreeBSD 14 VM` |
 | NFR-11 | Deterministic: for the same OS state, the same output, including formatting and ordering of lists | `test_nfr_11_output_is_deterministic` |
 | NFR-12 | No file descriptors, handles, or OS references held after a call returns (except the guard's lock file) | `test_attack_t12_no_reading_holds_a_descriptor` (tests/descriptors.rs)<br>soak runs (`bench/src/bin/soak.rs`), 0.8.0 |
-| NFR-13 | Clean build adds less than 2 seconds of compile time on a current desktop and less than 300 KiB to a ... | measured per release, `docs/PERFORMANCE.md` Footprint |
+| NFR-13 | A program using every module grows by at most 640 KiB stripped with default features (768 KiB with ... | measured per release, `docs/PERFORMANCE.md` Footprint |
 | NFR-14 | All public types `Send + Sync` (samplers `Send`) | `test_nfr_14_public_types_are_send_and_sync` |
 | NFR-15 | Every error variant says what to do | `test_error_display_every_variant_says_what_to_do` (src/error.rs) |
 
