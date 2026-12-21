@@ -1,0 +1,7 @@
+fixture: docker-cgroup1-swap-limited
+captured: 2026-12-21T11:48:46Z
+capture.sh: version 4
+kernel: 5.4.0-216-generic
+machine: x86_64
+as root: yes
+files: 233

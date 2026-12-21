@@ -36,7 +36,7 @@ pub(crate) struct Facts {
 /// the whole on a machine with many CPUs.
 const CPUINFO_PREFIX: usize = 8 << 10;
 
-fn present(root: &Root) -> Option<CpuSet> {
+pub(crate) fn present(root: &Root) -> Option<CpuSet> {
     root.with(
         "/sys/devices/system/cpu/present",
         "cpus",
@@ -60,16 +60,24 @@ fn cpuinfo_whole(root: &Root) -> cpuinfo::CpuInfo {
 }
 
 /// Present CPUs (E-15: not `possible`, which VMs inflate): one small file.
+/// The live backend keeps the present set itself.
+#[cfg(test)]
 pub(crate) fn logical(root: &Root) -> Option<usize> {
     present(root).as_ref().map(CpuSet::count)
 }
 
 /// Physical cores and packages from the topology files, else the cores
 /// `/proc/cpuinfo` lists.
+#[cfg(test)]
 pub(crate) fn counts(root: &Root) -> (Option<usize>, Option<usize>) {
-    let present = present(root);
-    let logical = present.as_ref().map(CpuSet::count);
-    let topology = present.as_ref().and_then(|p| cores_from_topology(root, p));
+    counts_over(root, present(root).as_ref())
+}
+
+/// [`counts`] over a present set already read (the live backend keeps the one
+/// `logical` read, so the first `physical()` does not read it again).
+pub(crate) fn counts_over(root: &Root, present: Option<&CpuSet>) -> (Option<usize>, Option<usize>) {
+    let logical = present.map(CpuSet::count);
+    let topology = present.and_then(|p| cores_from_topology(root, p));
     let physical = topology
         .map(|(cores, _)| cores)
         .or_else(|| cpuinfo_whole(root).cores);

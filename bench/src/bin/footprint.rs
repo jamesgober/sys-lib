@@ -33,6 +33,7 @@ fn main() {
         sys::gpu::list().ok(),
         sys::net::dns().ok(),
     ));
+    #[cfg(feature = "device-id")]
     black_box((
         sys::device::id("com.example.footprint").ok(),
         sys::device::report(),

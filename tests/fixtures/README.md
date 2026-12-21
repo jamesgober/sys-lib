@@ -34,6 +34,7 @@ Review a capture before committing it. `CAPTURED.txt` records the script version
 | `docker-cgroup2-limited` | Ubuntu 24.04 container on a GitHub runner (kernel 7.0, Azure), `docker run --memory=256m --memory-reservation=200m --cpus=1.5 --cpuset-cpus=0-1`, captured by the `Fixtures` workflow | a cgroup namespace (path `/`, E-5), `memory.max` 256 MiB, `cpu.max` 1.5 CPUs, a cpuset of 2 CPUs (E-12), an overlay root, `/.dockerenv` |
 | `minimal-scratch` | the same runner, a container with the os-release files and machine id removed first | emulates a scratch or distroless image: no os-release, no machine id (E-47, E-69) |
 | `docker-cgroup1-limited` | Ubuntu 24.04 container on Ubuntu 20.04 (kernel 5.4, cgroup v1 hybrid layout) in a 4-vCPU KVM virtual machine on a GitHub runner, the same `docker run` limits, captured by `capture_cgroup1_vm.sh` through the `Fixtures` workflow (D-038) | cgroup v1 hierarchies with the container's path as the mount root, `cpu.cfs_quota_us` 1.5 CPUs, a cpuset of 2 of 4 CPUs (E-13) |
+| `docker-cgroup1-swap-limited` | the same VM booted with `swapaccount=1` and a 1 GiB swap file, `docker run --memory=256m --memory-swap=384m --memory-reservation=200m --cpus=1.5 --cpuset-cpus=0-1`, captured by `capture_cgroup1_vm.sh out swap` (job `cgroup1-swap`, D-127) | `memory.memsw.limit_in_bytes` from a real kernel: the cgroup v1 swap limit is memory plus swap minus memory, 128 MiB |
 
 ## Distribution corpus
 

@@ -501,11 +501,12 @@ pub(crate) mod fixtures {
         super::cgroup::Cgroups::resolve(&root(name))
     }
 
-    pub(crate) const ALL: [&str; 5] = [
+    pub(crate) const ALL: [&str; 6] = [
         "wsl2",
         "wsl2-systemd-scope-limited",
         "docker-cgroup2-limited",
         "docker-cgroup1-limited",
+        "docker-cgroup1-swap-limited",
         "minimal-scratch",
     ];
 
@@ -818,7 +819,7 @@ mod tests {
             let _ = net::totals(&root);
             let _ = net::counters(&root, 4096);
             let _ = net::connections(&root);
-            let _ = net::details(&root, b"eth0", None);
+            let _ = net::details(&root, b"eth0", None, net::Need::ALL);
             let _ = process::memory(&root, 4096);
             let _ = process::memory_detail(&root);
             let _ = process::io(&root);

@@ -86,11 +86,19 @@ jobs:
         env:
           CARGO_TARGET_DIR: target
         run: |
-          cargo build -q --release --bin baseline --bin footprint
           exe=""; [ "$RUNNER_OS" = Windows ] && exe=.exe
           size() { wc -c < "target/release/$1$exe"; }
+          now() { python3 -c 'import time; print(time.time())'; }
+          cargo build -q --release --no-default-features --bin baseline --bin footprint
           b=$(size baseline); f=$(size footprint)
-          echo "Every module adds $(( (f - b) / 1024 )) KiB to a stripped binary ($b to $f bytes)." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Default features: every module adds $(( (f - b) / 1024 )) KiB to a stripped binary ($b to $f bytes)." | tee -a "$GITHUB_STEP_SUMMARY"
+          # sys-lib's own clean release build, its dependencies already built.
+          cargo clean -q --release -p sys-lib
+          t0=$(now); cargo build -q --release --no-default-features --bin baseline; t1=$(now)
+          echo "Clean release build of sys-lib: $(python3 -c "print(round($t1 - $t0, 1))") s." | tee -a "$GITHUB_STEP_SUMMARY"
+          cargo build -q --release --bin baseline --bin footprint
+          b=$(size baseline); f=$(size footprint)
+          echo "With device-id: every module adds $(( (f - b) / 1024 )) KiB ($b to $f bytes)." | tee -a "$GITHUB_STEP_SUMMARY"
 
   container:
     name: Report (Docker, cgroup v2 limits)
