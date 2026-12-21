@@ -1,12 +1,13 @@
 //! Memory: physical memory, the job object's limit, pressure, and large pages.
 
-use std::{mem::MaybeUninit, sync::OnceLock};
-
-use super::{
-    Owned, ffi, job_limits, memory_status, os_error, process::memory_counters, unsupported,
+use std::{
+    mem::{MaybeUninit, size_of},
+    sync::OnceLock,
 };
+
+use super::{Owned, ffi, job_limits, memory_status, os_error, process::memory_counters};
 use crate::{
-    Bytes, Pressure, PressureLevel, Result,
+    Bytes, Error, Pressure, PressureLevel, Result,
     mem::{
         HugePages, LimitSource, MemRaw, MemWant, MemoryEvents, MemoryLimit, MemorySource, PagingRaw,
     },
@@ -137,10 +138,57 @@ pub(crate) fn mem_events() -> Result<Option<MemoryEvents>> {
     Ok(None)
 }
 
-/// The SDK declares `SYSTEM_PERFORMANCE_INFORMATION` as 312 reserved bytes,
-/// so the paging counters inside it have no documented offsets to read.
+/// The system's paging counters from `SystemPerformanceInformation`, the
+/// numbers behind the Memory performance counters: pages read to resolve hard
+/// faults (Pages Input/sec) as swap in, pages the modified page writer wrote
+/// out (Pages Output/sec) as swap out, both in bytes, and the read operations
+/// for hard faults (Page Reads/sec) as the major faults. Windows counts reads
+/// from the paging files and from mapped files together and offers no
+/// unprivileged split, so a program loading its image counts as swap in, as it
+/// does in Performance Monitor. The answer must be exactly the 312 bytes asked
+/// for, or it is `Malformed`.
 pub(crate) fn paging() -> Result<PagingRaw> {
-    Err(unsupported("paging activity"))
+    let mut info = MaybeUninit::<ffi::SystemPerformanceInformation>::zeroed();
+    let size = size_of::<ffi::SystemPerformanceInformation>() as u32;
+    let mut returned = 0u32;
+    // SAFETY: `info` is writable for `size` bytes; `returned` is a writable
+    // local. The kernel writes at most `size` bytes.
+    let status = unsafe {
+        ffi::NtQuerySystemInformation(
+            ffi::SYSTEM_PERFORMANCE_INFORMATION,
+            info.as_mut_ptr().cast(),
+            size,
+            &raw mut returned,
+        )
+    };
+    if status < 0 {
+        return Err(Error::Os {
+            what: "paging activity",
+            call: "NtQuerySystemInformation",
+            code: status,
+        });
+    }
+    if returned != size {
+        return Err(Error::Malformed {
+            what: "paging activity",
+            source: "NtQuerySystemInformation",
+            line: None,
+        });
+    }
+    // SAFETY: zeroed before the call, so every field is initialised.
+    let info = unsafe { info.assume_init() };
+    Ok(paging_from(&info, page_size() as u64))
+}
+
+/// [`PagingRaw`] from the performance information, with pages of `page` bytes.
+/// Pages Output/sec counts the modified page writer only, not the mapped page
+/// writer that flushes files a program mapped, so swap out does the same.
+fn paging_from(info: &ffi::SystemPerformanceInformation, page: u64) -> PagingRaw {
+    PagingRaw {
+        swap_in: u64::from(info.page_read_count).saturating_mul(page),
+        swap_out: u64::from(info.dirty_pages_write_count).saturating_mul(page),
+        major_faults: Some(u64::from(info.page_read_io_count)),
+    }
 }
 
 /// The large page minimum; Windows has no huge-page pool to count.
@@ -207,6 +255,46 @@ mod tests {
     }
 
     #[test]
+    fn test_mem_windows_paging_from_named_fields() {
+        let mut info = ffi::SystemPerformanceInformation {
+            idle_process_time: 0,
+            io_read_transfer_count: 0,
+            io_write_transfer_count: 0,
+            io_other_transfer_count: 0,
+            io_read_operation_count: 0,
+            io_write_operation_count: 0,
+            io_other_operation_count: 0,
+            available_pages: 0,
+            committed_pages: 0,
+            commit_limit: 0,
+            peak_commitment: 0,
+            page_fault_count: 9,
+            copy_on_write_count: 0,
+            transition_count: 0,
+            cache_transition_count: 0,
+            demand_zero_count: 0,
+            page_read_count: 10,
+            page_read_io_count: 3,
+            cache_read_count: 7,
+            cache_io_count: 7,
+            dirty_pages_write_count: 4,
+            dirty_write_io_count: 1,
+            mapped_pages_write_count: 2,
+            mapped_write_io_count: 1,
+            rest: [0; 50],
+        };
+        let p = paging_from(&info, PAGE);
+        assert_eq!((p.swap_in, p.swap_out), (10 * PAGE, 4 * PAGE));
+        assert_eq!(p.major_faults, Some(3));
+        // Counts at the top of 32 bits never overflow the byte values.
+        info.dirty_pages_write_count = u32::MAX;
+        info.page_read_count = u32::MAX;
+        let p = paging_from(&info, PAGE);
+        assert_eq!(p.swap_in, u64::from(u32::MAX) * PAGE);
+        assert_eq!(p.swap_out, u64::from(u32::MAX) * PAGE);
+    }
+
+    #[test]
     fn test_mem_windows_live_readings() {
         let m = memory(MemWant::ALL).unwrap();
         assert!(m.host_total > 0 && m.host_available <= m.host_total);
@@ -223,7 +311,13 @@ mod tests {
         let p = mem_pressure().unwrap().unwrap();
         assert!(p.full.is_none() && p.total.is_none());
         assert!(mem_events().unwrap().is_none());
-        assert!(matches!(paging(), Err(crate::Error::Unsupported { .. })));
+        let a = paging().unwrap();
+        let b = paging().unwrap();
+        assert!(a.major_faults.is_some());
+        // Cumulative: no counter moves back between two readings (a 32-bit
+        // wrap in between is too rare to meet here).
+        assert!(b.swap_in >= a.swap_in && b.swap_out >= a.swap_out);
+        assert!(b.major_faults >= a.major_faults);
         if let Some(h) = huge_pages().unwrap() {
             assert!(h.page_size.raw().is_power_of_two());
         }

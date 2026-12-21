@@ -380,6 +380,66 @@ layout!(SystemProcessorPerformanceInformation, size = 48, align = 8);
 /// `SYSTEM_INFORMATION_CLASS::SystemProcessorPerformanceInformation` (winternl.h).
 pub(crate) const SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION: i32 = 8;
 
+/// `SYSTEM_PERFORMANCE_INFORMATION`, the 312-byte form every Windows NT
+/// release fills (winternl.h declares it as `BYTE Reserved1[312]`; newer
+/// releases append fields past it and still accept this length). The fields
+/// up to the write counts are named, in the order the kernel has kept since
+/// NT 4: the Memory performance counters read the same structure (Page
+/// Faults/sec is `page_fault_count`, Pages Input/sec `page_read_count`, Page
+/// Reads/sec `page_read_io_count`, Pages Output/sec `dirty_pages_write_count`,
+/// Page Writes/sec `dirty_write_io_count`). No header checks the offsets, so
+/// `tests/live.rs` compares the values with those counters. Every count is a
+/// 32-bit value that wraps.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct SystemPerformanceInformation {
+    pub(crate) idle_process_time: i64,
+    pub(crate) io_read_transfer_count: i64,
+    pub(crate) io_write_transfer_count: i64,
+    pub(crate) io_other_transfer_count: i64,
+    pub(crate) io_read_operation_count: u32,
+    pub(crate) io_write_operation_count: u32,
+    pub(crate) io_other_operation_count: u32,
+    pub(crate) available_pages: u32,
+    pub(crate) committed_pages: u32,
+    pub(crate) commit_limit: u32,
+    pub(crate) peak_commitment: u32,
+    pub(crate) page_fault_count: u32,
+    pub(crate) copy_on_write_count: u32,
+    pub(crate) transition_count: u32,
+    pub(crate) cache_transition_count: u32,
+    pub(crate) demand_zero_count: u32,
+    pub(crate) page_read_count: u32,
+    pub(crate) page_read_io_count: u32,
+    pub(crate) cache_read_count: u32,
+    pub(crate) cache_io_count: u32,
+    pub(crate) dirty_pages_write_count: u32,
+    pub(crate) dirty_write_io_count: u32,
+    pub(crate) mapped_pages_write_count: u32,
+    pub(crate) mapped_write_io_count: u32,
+    /// Pool, system code, cache manager, and scheduler counters, unread.
+    pub(crate) rest: [u32; 50],
+}
+layout!(SystemPerformanceInformation, size = 312, align = 8);
+
+/// The offsets of the fields sys-lib reads, as the NT headers have them.
+const _: () = {
+    use core::mem::offset_of;
+    type S = SystemPerformanceInformation;
+    assert!(offset_of!(S, available_pages) == 44);
+    assert!(offset_of!(S, page_fault_count) == 60);
+    assert!(offset_of!(S, page_read_count) == 80);
+    assert!(offset_of!(S, page_read_io_count) == 84);
+    assert!(offset_of!(S, dirty_pages_write_count) == 96);
+    assert!(offset_of!(S, dirty_write_io_count) == 100);
+    assert!(offset_of!(S, mapped_pages_write_count) == 104);
+    assert!(offset_of!(S, mapped_write_io_count) == 108);
+    assert!(offset_of!(S, rest) == 112);
+};
+
+/// `SYSTEM_INFORMATION_CLASS::SystemPerformanceInformation` (winternl.h).
+pub(crate) const SYSTEM_PERFORMANCE_INFORMATION: i32 = 2;
+
 /// `TOKEN_ELEVATION` (winnt.h).
 #[repr(C)]
 pub(crate) struct TokenElevation {
@@ -1093,15 +1153,60 @@ pub(crate) const WTS_SESSION_INFO: i32 = 24;
 pub(crate) const WTS_PROTOCOL_TYPE_CONSOLE: u16 = 0;
 
 // Registry (winreg.h, winnt.h).
-/// `(HKEY)(ULONG_PTR)((LONG)0x80000002)`: sign-extended on 64-bit targets.
-pub(crate) const HKEY_LOCAL_MACHINE: Hkey =
-    core::ptr::without_provenance_mut(0x8000_0002_u32 as i32 as isize as usize);
 pub(crate) const KEY_QUERY_VALUE: u32 = 0x0001;
 pub(crate) const KEY_WOW64_64KEY: u32 = 0x0100;
 pub(crate) const REG_SZ: u32 = 1;
 pub(crate) const REG_BINARY: u32 = 3;
 pub(crate) const REG_DWORD: u32 = 4;
 pub(crate) const REG_QWORD: u32 = 11;
+
+/// `UNICODE_STRING` (ntdef.h): lengths in bytes, no NUL required.
+#[repr(C)]
+pub(crate) struct UnicodeString {
+    pub(crate) length: u16,
+    pub(crate) maximum_length: u16,
+    pub(crate) buffer: *const u16,
+}
+#[cfg(target_pointer_width = "64")]
+layout!(UnicodeString, size = 16, align = 8);
+#[cfg(target_pointer_width = "32")]
+layout!(UnicodeString, size = 8, align = 4);
+
+/// `OBJECT_ATTRIBUTES` (ntdef.h, winternl.h).
+#[repr(C)]
+pub(crate) struct ObjectAttributes {
+    pub(crate) length: u32,
+    pub(crate) root_directory: Handle,
+    pub(crate) object_name: *const UnicodeString,
+    pub(crate) attributes: u32,
+    pub(crate) security_descriptor: *mut c_void,
+    pub(crate) security_quality_of_service: *mut c_void,
+}
+#[cfg(target_pointer_width = "64")]
+layout!(ObjectAttributes, size = 48, align = 8);
+#[cfg(target_pointer_width = "32")]
+layout!(ObjectAttributes, size = 24, align = 4);
+
+/// The fixed head of `KEY_VALUE_PARTIAL_INFORMATION` (wdm.h); the value's
+/// bytes follow at [`KEY_VALUE_PARTIAL_DATA`].
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub(crate) struct KeyValuePartialInformation {
+    pub(crate) title_index: u32,
+    pub(crate) kind: u32,
+    pub(crate) data_length: u32,
+    pub(crate) data: [u8; 4],
+}
+layout!(KeyValuePartialInformation, size = 16, align = 4);
+/// The offset of `Data` in `KEY_VALUE_PARTIAL_INFORMATION`.
+pub(crate) const KEY_VALUE_PARTIAL_DATA: usize = 12;
+const _: () =
+    assert!(core::mem::offset_of!(KeyValuePartialInformation, data) == KEY_VALUE_PARTIAL_DATA);
+
+/// `OBJ_CASE_INSENSITIVE` (ntdef.h): registry names compare without case.
+pub(crate) const OBJ_CASE_INSENSITIVE: u32 = 0x0000_0040;
+/// `KEY_VALUE_INFORMATION_CLASS::KeyValuePartialInformation` (wdm.h).
+pub(crate) const KEY_VALUE_PARTIAL_INFORMATION: i32 = 2;
 
 // Drives and volumes (fileapi.h, winbase.h).
 pub(crate) const DRIVE_UNKNOWN: u32 = 0;
@@ -1284,17 +1389,6 @@ dll!("kernel32.dll" {
 });
 
 dll!("advapi32.dll" {
-    // winreg.h
-    pub(crate) fn RegOpenKeyExW(key: Hkey, sub_key: *const u16, options: u32, sam: u32, result: *mut Hkey) -> i32;
-    pub(crate) fn RegQueryValueExW(
-        key: Hkey,
-        value_name: *const u16,
-        reserved: *mut u32,
-        kind: *mut u32,
-        data: *mut u8,
-        data_length: *mut u32,
-    ) -> i32;
-    pub(crate) fn RegCloseKey(key: Hkey) -> i32;
     // processthreadsapi.h, securitybaseapi.h
     pub(crate) fn OpenProcessToken(process: Handle, desired_access: u32, token: *mut Handle) -> Bool;
     pub(crate) fn GetTokenInformation(
@@ -1417,6 +1511,20 @@ dll!("ntdll.dll" {
         length: u32,
         return_length: *mut u32,
     ) -> NtStatus;
+    // wdm.h (documented as ZwOpenKey, ZwQueryValueKey, and ZwClose; NtOpenKey
+    // and so on in user mode): the registry without advapi32's mapping of the
+    // predefined HKEY_LOCAL_MACHINE handle, which costs tens of microseconds
+    // on a process's first registry read.
+    pub(crate) fn NtOpenKey(key: *mut Handle, desired_access: u32, attributes: *const ObjectAttributes) -> NtStatus;
+    pub(crate) fn NtQueryValueKey(
+        key: Handle,
+        value_name: *const UnicodeString,
+        class: i32,
+        info: *mut c_void,
+        length: u32,
+        result_length: *mut u32,
+    ) -> NtStatus;
+    pub(crate) fn NtClose(handle: Handle) -> NtStatus;
 });
 
 #[cfg(test)]
@@ -1544,6 +1652,8 @@ mod tests {
         struct_version => structVersion, tpm_version => tpmVersion,
         tpm_interface_type => tpmInterfaceType, tpm_imp_revision => tpmImpRevision);
     same_layout!(Luid, f::LUID, low_part => LowPart, high_part => HighPart);
+    same_layout!(UnicodeString, f::UNICODE_STRING,
+        length => Length, maximum_length => MaximumLength, buffer => Buffer);
     same_layout!(LuidAndAttributes, sec::LUID_AND_ATTRIBUTES,
         luid => Luid, attributes => Attributes);
     same_layout!(ProcessMitigationAslrPolicy, ss::PROCESS_MITIGATION_ASLR_POLICY,
@@ -1869,6 +1979,14 @@ mod tests {
         assert!(OPEN_EXISTING == fs::OPEN_EXISTING);
         assert!(LOW_MEMORY_RESOURCE_NOTIFICATION == mem::LowMemoryResourceNotification);
         assert!(SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION == 8);
+        assert!(SYSTEM_PERFORMANCE_INFORMATION == 2);
+        assert!(OBJ_CASE_INSENSITIVE == f::OBJ_CASE_INSENSITIVE);
+        // windows-sys has the size only (reserved bytes); the field offsets
+        // are checked against Microsoft's own counters in tests/live.rs.
+        assert!(
+            core::mem::size_of::<SystemPerformanceInformation>()
+                == core::mem::size_of::<wp::SYSTEM_PERFORMANCE_INFORMATION>()
+        );
         assert!(AF_UNSPEC == ws::AF_UNSPEC as u32);
         assert!(IF_TYPE_ETHERNET_CSMACD == ip::IF_TYPE_ETHERNET_CSMACD);
         assert!(IF_TYPE_SOFTWARE_LOOPBACK == ip::IF_TYPE_SOFTWARE_LOOPBACK);
@@ -1885,10 +2003,6 @@ mod tests {
     fn test_ffi_windows_layouts_match_windows_sys() {
         // The layout checks above run at compile time; this test covers the
         // pointer-valued constants, which cannot be compared in a const.
-        assert_eq!(
-            HKEY_LOCAL_MACHINE.addr(),
-            windows_sys::Win32::System::Registry::HKEY_LOCAL_MACHINE.addr()
-        );
         assert_eq!(INVALID_HANDLE_VALUE.addr(), f::INVALID_HANDLE_VALUE.addr());
         assert_eq!(core::mem::size_of::<MibIfRow2>(), 1352);
     }

@@ -98,8 +98,14 @@ fn filetime_to_system(ft: u64) -> Option<SystemTime> {
     }
 }
 
-/// An open registry key, closed on drop.
-struct Key(ffi::Hkey);
+/// An open registry key, closed on drop. Opened and read through ntdll: the
+/// advapi32 calls first map the predefined `HKEY_LOCAL_MACHINE` handle, which
+/// on a process's first registry read costs more than the read itself. The
+/// values are the same bytes either way.
+struct Key(ffi::Handle);
+
+/// The longest value a [`Key`] reads, in bytes: the 1 KiB strings.
+const MAX_VALUE: usize = 1024;
 
 impl Key {
     /// Opens a key named the kernel's way, `\Registry\Machine\<path>` (as
@@ -116,25 +122,36 @@ impl Key {
 
     /// Opens `HKLM\<path>` for reading, in the 64-bit view (E-74).
     fn local_machine(path: &str) -> Option<Key> {
-        let path = wide(path);
-        let mut key: ffi::Hkey = std::ptr::null_mut();
-        // SAFETY: `path` is NUL-terminated and `key` is a writable handle slot.
-        let rc = unsafe {
-            ffi::RegOpenKeyExW(
-                ffi::HKEY_LOCAL_MACHINE,
-                path.as_ptr(),
-                0,
-                ffi::KEY_QUERY_VALUE | ffi::KEY_WOW64_64KEY,
+        let name: Vec<u16> = "\\Registry\\Machine\\"
+            .encode_utf16()
+            .chain(path.encode_utf16())
+            .collect();
+        let name = counted(&name)?;
+        let attributes = ffi::ObjectAttributes {
+            length: size_of::<ffi::ObjectAttributes>() as u32,
+            root_directory: std::ptr::null_mut(),
+            object_name: &raw const name,
+            attributes: ffi::OBJ_CASE_INSENSITIVE,
+            security_descriptor: std::ptr::null_mut(),
+            security_quality_of_service: std::ptr::null_mut(),
+        };
+        let mut key: ffi::Handle = std::ptr::null_mut();
+        // SAFETY: `attributes` names a counted string whose buffer outlives
+        // the call; `key` is a writable handle slot.
+        let status = unsafe {
+            ffi::NtOpenKey(
                 &raw mut key,
+                ffi::KEY_QUERY_VALUE | ffi::KEY_WOW64_64KEY,
+                &raw const attributes,
             )
         };
         // Only an opened key gets an owner, which closes it.
-        if rc == 0 { Some(Key(key)) } else { None }
+        (status >= 0 && !key.is_null()).then_some(Key(key))
     }
 
     /// A `REG_SZ` value, at most 1 KiB of UTF-16.
     fn string(&self, name: &str) -> Option<String> {
-        let mut buf = [0u16; 512];
+        let mut buf = [0u16; MAX_VALUE / 2];
         let units = self.wide(name, &mut buf)?;
         let text = String::from_utf16_lossy(&buf[..units]).trim().to_owned();
         (!text.is_empty()).then_some(text)
@@ -143,25 +160,17 @@ impl Key {
     /// A `REG_SZ` value into `buf`, up to its first NUL: the units written.
     /// `None` when it is missing, another type, or longer than `buf`.
     fn wide(&self, name: &str, buf: &mut [u16]) -> Option<usize> {
-        let name = wide(name);
-        let mut kind = 0u32;
-        let mut len = u32::try_from(size_of_val(buf)).ok()?;
-        // SAFETY: `name` is NUL-terminated; `buf` is `len` writable bytes.
-        let rc = unsafe {
-            ffi::RegQueryValueExW(
-                self.0,
-                name.as_ptr(),
-                std::ptr::null_mut(),
-                &raw mut kind,
-                buf.as_mut_ptr().cast::<u8>(),
-                &raw mut len,
-            )
-        };
-        if rc != 0 || kind != ffi::REG_SZ {
-            return None;
-        }
-        let units = (len as usize / 2).min(buf.len());
-        Some(buf[..units].iter().position(|&c| c == 0).unwrap_or(units))
+        self.query(name, size_of_val(buf), |kind, data| {
+            if kind != ffi::REG_SZ {
+                return None;
+            }
+            let (pairs, _) = data.as_chunks::<2>();
+            let units = pairs.len().min(buf.len());
+            for (unit, &pair) in buf.iter_mut().zip(pairs) {
+                *unit = u16::from_ne_bytes(pair);
+            }
+            Some(buf[..units].iter().position(|&c| c == 0).unwrap_or(units))
+        })
     }
 
     /// A `REG_DWORD` value.
@@ -192,31 +201,81 @@ impl Key {
         }
     }
 
-    /// A value of any type into `buf`: its type and length in bytes. `None`
-    /// when it is missing or longer than `buf`.
+    /// A value of any type into `buf` (at most [`MAX_VALUE`] bytes): its type
+    /// and length in bytes. `None` when it is missing or longer than `buf`.
     fn raw(&self, name: &str, buf: &mut [u8]) -> Option<(u32, usize)> {
-        let name = wide(name);
-        let mut kind = 0u32;
-        let mut len = u32::try_from(buf.len()).ok()?;
-        // SAFETY: `name` is NUL-terminated; `buf` is `len` writable bytes.
-        let rc = unsafe {
-            ffi::RegQueryValueExW(
+        self.query(name, buf.len(), |kind, data| {
+            buf[..data.len()].copy_from_slice(data);
+            Some((kind, data.len()))
+        })
+    }
+
+    /// Reads the value `name`, at most `room` bytes of it (and never past
+    /// [`MAX_VALUE`]), and hands its type and bytes to `read`. `None` when it
+    /// is missing, longer than `room`, or the name is past 64 units. The bytes
+    /// are wiped afterwards: the value may be an identifier (`MachineGuid`).
+    fn query<T>(
+        &self,
+        name: &str,
+        room: usize,
+        read: impl FnOnce(u32, &[u8]) -> Option<T>,
+    ) -> Option<T> {
+        const HEAD: usize = ffi::KEY_VALUE_PARTIAL_DATA;
+        let room = room.min(MAX_VALUE);
+        let mut units = [0u16; 64];
+        let mut n = 0;
+        for unit in name.encode_utf16() {
+            *units.get_mut(n)? = unit;
+            n += 1;
+        }
+        let name = counted(&units[..n])?;
+        // The answer's head and the value, 4-byte aligned as the head needs.
+        let mut info = [0u32; (HEAD + MAX_VALUE) / 4];
+        let mut returned = 0u32;
+        // SAFETY: `name` is a counted string whose buffer outlives the call;
+        // `info` is writable for the length passed, which is at most its size;
+        // `returned` is a writable local.
+        let status = unsafe {
+            ffi::NtQueryValueKey(
                 self.0,
-                name.as_ptr(),
-                std::ptr::null_mut(),
-                &raw mut kind,
-                buf.as_mut_ptr(),
-                &raw mut len,
+                &raw const name,
+                ffi::KEY_VALUE_PARTIAL_INFORMATION,
+                info.as_mut_ptr().cast::<c_void>(),
+                (HEAD + room) as u32,
+                &raw mut returned,
             )
         };
-        (rc == 0).then_some((kind, (len as usize).min(buf.len())))
+        let (kind, len) = (info[1], info[2] as usize);
+        let written = (HEAD + len.min(room)).div_ceil(4);
+        let answer = if status == 0 && len <= room {
+            // SAFETY: `info` is `size_of_val(&info)` initialised bytes; a u8
+            // view of it is valid.
+            let bytes = unsafe {
+                std::slice::from_raw_parts(info.as_ptr().cast::<u8>(), size_of_val(&info))
+            };
+            read(kind, &bytes[HEAD..HEAD + len])
+        } else {
+            None
+        };
+        firmware::wipe(&mut info[..written]);
+        answer
     }
+}
+
+/// A `UNICODE_STRING` over `text`; `None` past its 32 KiB limit.
+fn counted(text: &[u16]) -> Option<ffi::UnicodeString> {
+    let length = u16::try_from(size_of_val(text)).ok()?;
+    Some(ffi::UnicodeString {
+        length,
+        maximum_length: length,
+        buffer: text.as_ptr(),
+    })
 }
 
 impl Drop for Key {
     fn drop(&mut self) {
-        // SAFETY: the key was opened by RegOpenKeyExW and is closed once.
-        unsafe { ffi::RegCloseKey(self.0) };
+        // SAFETY: the key was opened by NtOpenKey and is closed once.
+        unsafe { ffi::NtClose(self.0) };
     }
 }
 
