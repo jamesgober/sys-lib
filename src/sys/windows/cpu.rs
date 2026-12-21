@@ -83,30 +83,10 @@ pub(crate) fn cpu_identity() -> CpuIdentity {
 }
 
 /// Counts the `relationship` records of `GetLogicalProcessorInformationEx`
-/// (cores or packages) across every processor group. One call into a stack
-/// buffer answers for up to 42 cores in one group; a larger answer is read at
-/// its size. The first count is half the cold cost of `cpu::physical()`.
+/// (cores or packages) across every processor group.
 fn count_relations(relationship: i32) -> Option<usize> {
-    let mut stack = [0u64; 256];
-    let mut len = size_of_val(&stack) as u32;
-    // SAFETY: `stack` is `len` writable bytes, 8-byte aligned as the records
-    // need; `len` is a writable local.
-    let ok = unsafe {
-        ffi::GetLogicalProcessorInformationEx(
-            relationship,
-            stack.as_mut_ptr().cast::<u8>(),
-            &raw mut len,
-        )
-    };
-    let count = if ok != 0 {
-        // SAFETY: `stack` is `size_of_val(&stack)` initialised bytes; a u8
-        // view of it is valid.
-        let bytes =
-            unsafe { std::slice::from_raw_parts(stack.as_ptr().cast::<u8>(), size_of_val(&stack)) };
-        count_records(&bytes[..(len as usize).min(bytes.len())], relationship)
-    } else {
-        count_records(Records::read(relationship)?.bytes(), relationship)
-    };
+    let records = Records::read(relationship)?;
+    let count = count_records(records.bytes(), relationship);
     (count > 0).then_some(count)
 }
 
