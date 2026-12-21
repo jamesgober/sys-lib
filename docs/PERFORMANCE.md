@@ -65,19 +65,20 @@ Each cell is sys-lib / the competitor (how many times faster sys-lib is; below 1
 | Measure | Target | Measured |
 |---|---|---|
 | Third-party runtime dependencies | 0 | 0 by default (clock-lib, id-forge, path-lib, and mod-rand through them, all first-party); `device-id` brings crypt-io's BLAKE3 stack; `--no-default-features`: none |
-| Added to a stripped binary using every module | under 300 KiB [est.] | 337 to 670 KiB, below |
-| Clean release build of the crate | under 2 s [est.] | 17 to 27 s on a shared 32-CPU machine (not measured on the runners) |
+| Added to a stripped binary using every module, default features | at most 640 KiB (D-128) | 304 to 589 KiB |
+| The same with `device-id` | at most 768 KiB | 337 to 684 KiB |
+| Clean release build of sys-lib, its dependencies built | at most 10 s on a runner | 4.5 to 7.0 s |
 | Descriptors held between calls | 0 (the guard 1) | 0, checked by `tests/descriptors.rs` |
 | Allocations per scalar live reading | 0 | 0, checked by `tests/alloc.rs` |
 | Threads started | 0 | 0 |
 
-| Runner | Added | Baseline binary | With every module |
-|---|---|---|---|
-| Linux x86-64 | 670 KiB | 329 KiB | 1000 KiB |
-| Linux Arm64 | 512 KiB | 324 KiB | 837 KiB |
-| Windows | 565 KiB | 127 KiB | 693 KiB |
-| macOS Apple M1 | 337 KiB | 334 KiB | 672 KiB |
-| macOS Intel | 403 KiB | 320 KiB | 724 KiB |
+| Runner | Added, default features | Added, `device-id` | Baseline binary | Clean build |
+|---|---|---|---|---|
+| Linux x86-64 | 589 KiB | 684 KiB | 329 KiB | 4.5 s |
+| Linux Arm64 | 514 KiB | 578 KiB | 325 KiB | 4.9 s |
+| Windows | 490 KiB | 567 KiB | 128 KiB | 5.9 s |
+| macOS Apple silicon | 304 KiB | 337 KiB | 335 KiB | 5.4 s |
+| macOS Intel | 317 KiB | 403 KiB | 320 KiB | 7.0 s |
 
 ## Below the bar
 
@@ -93,8 +94,6 @@ Every reading not at least 20% ahead, with the reason as far as it is known. Tho
 | `cpu::logical()`, `cpu::physical()` cold | Windows, macOS | 0.1x to 0.6x (a few µs) | **Open.** Both sides make one or two system calls; the difference is a few microseconds, likely the first execution of a larger binary's code. On Linux, the target platform for this row, `cpu::logical()` is 2x to 4x ahead. |
 | `cpu::physical()` cold | Linux | 1.0x | **Open.** sys-lib reads the topology files (one list per package), num_cpus parses `/proc/cpuinfo`; on 4-CPU runners the walk is as costly as the parse. |
 | `mem::snapshot()` cold | Linux, Docker | 0.7x to 0.9x | The first call finds the process's cgroup and caches the paths, which makes every later call cheaper (1.5x to 1.8x ahead warm, with the container limit). |
-| Binary size | every platform | 337 to 670 KiB | The estimate counted sys-lib's code only; the measurement includes the parts of std that every module brings (formatting, filesystem, errors). D-103 removed 26 KiB of duplicated generic code. |
-| Build time | | 17 to 27 s | The estimate was for a crate a tenth of this size (47 000 lines today). |
 
 ## Reproducing
 

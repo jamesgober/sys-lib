@@ -39,8 +39,7 @@ Everything below is checked by compiling and on CI runners, which are virtual ma
 
 | Reading | Answer | Why |
 |---|---|---|
-| `mem::modules()` | `Unsupported` | Apple silicon has unified memory; no source was confirmed for Intel |
-| `host::firmware().version` on Intel | `None` | no source was confirmed |
+| `mem::modules()` on Apple silicon | `Unsupported` | unified memory and no SMBIOS; Intel Macs answer from the SMBIOS table in the IORegistry |
 | `host::firmware().kind` on Apple silicon | `Unknown` | iBoot is not UEFI |
 | `host::clock_sync()` | `Some` only when the kernel says synchronised | the flag starts set and `timed` may not clear it, so set proves nothing |
 | `virt::cloud()` | `None` | firmware strings are not available |
@@ -53,6 +52,7 @@ Everything below is checked by compiling and on CI runners, which are virtual ma
 - Under Rosetta 2, `cpu::arch()` is `X86_64`, `cpu::native_arch()` is `Aarch64`, and the instruction-set features are what Rosetta emulates (no AVX). CPUID is not used for virtualization detection there.
 - `device`: there is no installation id, so `Basis::Install` uses the platform UUID, and the id changes when the logic board is replaced.
 - `net::dns()` links the SystemConfiguration framework, present on every macOS.
+- Intel Macs: memory modules and the firmware version and date come from the SMBIOS table the `AppleSMBIOS` service publishes. Before 2017, `system_profiler` shortens that version (`MBP112.0138.B17` for `MBP112.88Z.0138.B17.1602221600`).
 
 - **Reports.** Temperatures are `Unsupported` (no documented API). GPUs come from IOKit: PCI display controllers, else the Apple silicon accelerator. The readiness report reads `kern.maxfiles`, `kern.ipc.somaxconn` (128 by default, so `net.backlog` warns on a default Mac), and the port range; APFS updates access times relatime-style unless mounted `strictatime`. Secure Boot, FileVault, SIP, and the firewall are `None`: no documented unprivileged API.
 - **iOS** `mem::free()` is `os_proc_available_memory()`, the app's own budget, found at run time.
