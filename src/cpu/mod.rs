@@ -316,6 +316,7 @@ fn identity_of(f: crate::sys::CpuIdentity) -> Identity {
 /// fact (E-15: present CPUs, not the `possible` count VMs inflate). Windows
 /// counts every processor group (FR-12). At least 1.
 #[must_use]
+#[inline]
 pub fn logical() -> usize {
     static LOGICAL: OnceLock<usize> = OnceLock::new();
     *LOGICAL.get_or_init(|| logical_of(crate::sys::cpu_logical()))
@@ -324,6 +325,7 @@ pub fn logical() -> usize {
 /// Physical cores; [`logical`] when the topology is hidden (E-18). Always
 /// between 1 and `logical()`.
 #[must_use]
+#[inline]
 pub fn physical() -> usize {
     // Its own cache: the cores alone, so the first call does not also count
     // the packages (on Linux, a read fewer). The same value as `layout()`'s.

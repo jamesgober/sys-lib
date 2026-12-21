@@ -67,7 +67,7 @@ Each cell is sys-lib / the competitor (how many times faster sys-lib is; below 1
 | Third-party runtime dependencies | 0 | 0 by default (clock-lib, id-forge, path-lib, and mod-rand through them, all first-party); `device-id` brings crypt-io's BLAKE3 stack; `--no-default-features`: none |
 | Added to a stripped binary using every module, default features | at most 640 KiB (D-128) | 304 to 589 KiB |
 | The same with `device-id` | at most 768 KiB | 337 to 685 KiB |
-| Clean release build of sys-lib, its dependencies built | at most 10 s on a runner | 3.3 to 8.1 s |
+| Clean release build of sys-lib, its dependencies built | at most 10 s on a runner (a warning, not a failure: one macOS Intel run took 16.8 s) | 3.3 to 8.1 s |
 | Descriptors held between calls | 0 (the guard 1) | 0, checked by `tests/descriptors.rs` |
 | Allocations per scalar live reading | 0 | 0, checked by `tests/alloc.rs` |
 | Threads started | 0 | 0 |

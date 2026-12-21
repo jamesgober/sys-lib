@@ -45,7 +45,7 @@ Nothing here blocks the beta. Each item is either fixed before 1.0 or recorded h
 
 **Readings below the speed bar.** The rows marked open in `docs/PERFORMANCE.md`, "Below the bar": Windows `os::name()` cold against os_info (0.8x), and the cold `cpu::logical()` and `cpu::physical()` on macOS (a few microseconds of first-call cost). The others below 1.2x have a recorded reason: the same system call as the competitor, or a competitor that does less.
 
-**Footprint.** The NFR-13 estimates (300 KiB, 2 seconds) were replaced by a measured budget that the bench workflow enforces (D-128): at most 640 KiB with default features, 768 KiB with `device-id`, and a 10-second clean build. 0.9.2 measures 304 to 589 KiB, 337 to 685 KiB, and 3.3 to 8.1 seconds.
+**Footprint.** The NFR-13 estimates (300 KiB, 2 seconds) were replaced by a measured budget that the bench workflow enforces (D-128): at most 640 KiB with default features, 768 KiB with `device-id`, and a 10-second clean build, which only warns because build time varies on hosted runners. 0.9.2 measures 304 to 589 KiB, 337 to 685 KiB, and 3.3 to 8.1 seconds (one slow macOS Intel run took 16.8).
 
 **Gaps accepted during the build, to revisit.**
 
