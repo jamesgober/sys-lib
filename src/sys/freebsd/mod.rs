@@ -519,6 +519,12 @@ pub(crate) fn cpu_counts() -> (Option<usize>, Option<usize>) {
     (count(c"kern.smp.cores"), None)
 }
 
+/// The physical cores alone, for the first `cpu::physical()`: the same value
+/// as `cpu_counts().0`.
+pub(crate) fn cpu_cores() -> Option<usize> {
+    cpu_counts().0
+}
+
 pub(crate) fn cpu_identity() -> CpuIdentity {
     let raw_name = sysctl_string(c"hw.model");
     CpuIdentity {

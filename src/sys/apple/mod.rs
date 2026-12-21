@@ -428,9 +428,12 @@ pub(crate) fn cpu_logical() -> Option<usize> {
 }
 
 pub(crate) fn cpu_counts() -> (Option<usize>, Option<usize>) {
-    let physical =
-        basic_count(|info| info.physical_cpu_max).or_else(|| cpu_count(c"hw.physicalcpu_max"));
-    (physical, packages())
+    (cpu_cores(), packages())
+}
+
+/// The physical cores alone, for the first `cpu::physical()`.
+pub(crate) fn cpu_cores() -> Option<usize> {
+    basic_count(|info| info.physical_cpu_max).or_else(|| cpu_count(c"hw.physicalcpu_max"))
 }
 
 /// `hw.packages`. An arm64 kernel sets it to 1 at boot, whatever the chip

@@ -119,6 +119,12 @@ pub(crate) fn cpu_counts() -> (Option<usize>, Option<usize>) {
     tree::cpu::counts_over(&ROOT, present_cpus())
 }
 
+/// The physical cores alone: the first `cpu::physical()` does not read the
+/// package lists.
+pub(crate) fn cpu_cores() -> Option<usize> {
+    tree::cpu::cores_over(&ROOT, present_cpus())
+}
+
 pub(crate) fn cpu_identity() -> CpuIdentity {
     let i = tree::cpu::identity(&ROOT);
     CpuIdentity {

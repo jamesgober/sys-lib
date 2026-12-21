@@ -325,7 +325,10 @@ pub fn logical() -> usize {
 /// between 1 and `logical()`.
 #[must_use]
 pub fn physical() -> usize {
-    layout().physical
+    // Its own cache: the cores alone, so the first call does not also count
+    // the packages (on Linux, a read fewer). The same value as `layout()`'s.
+    static PHYSICAL: OnceLock<usize> = OnceLock::new();
+    *PHYSICAL.get_or_init(|| layout_of(logical(), crate::sys::cpu_cores(), None).physical)
 }
 
 /// The CPUs this process may use right now: the affinity mask, intersected
@@ -614,6 +617,8 @@ mod tests {
     #[test]
     fn test_cpu_counts_hold_their_invariants() {
         assert!(physical() >= 1 && physical() <= logical());
+        // physical() has its own cache; it must agree with the full count.
+        assert_eq!(physical(), count().physical);
         let a = available();
         assert!(a >= 1 && a <= logical());
         assert_ne!(is_64bit(), is_32bit());

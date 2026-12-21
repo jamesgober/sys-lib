@@ -87,6 +87,16 @@ pub(crate) fn counts_over(root: &Root, present: Option<&CpuSet>) -> (Option<usiz
     )
 }
 
+/// The physical cores [`counts_over`] gives, without the package count: one
+/// list per core, else the cores `/proc/cpuinfo` lists.
+pub(crate) fn cores_over(root: &Root, present: Option<&CpuSet>) -> Option<usize> {
+    let logical = present.map(CpuSet::count);
+    present
+        .and_then(|p| groups(root, p, &["core_cpus_list", "thread_siblings_list"]))
+        .or_else(|| cpuinfo_whole(root).cores)
+        .map(|p| p.min(logical.unwrap_or(p)).max(1))
+}
+
 /// The brand string, the ARM core name, and the vendor. x86 names the CPU in
 /// the first block, so only a prefix is read; ARM lists each core's part, so a
 /// big.LITTLE name needs the whole file.
@@ -525,6 +535,21 @@ mod tests {
     /// drops their topology files. `logical` still counts the present threads
     /// (E-15), `online` the running ones, and the cores come from
     /// `/proc/cpuinfo`, which lists only online CPUs.
+    /// The cores-only path gives the cores the full count gives, on every
+    /// fixture.
+    #[test]
+    fn test_linux_cpu_cores_alone_match_the_counts() {
+        for name in fixtures::ALL {
+            let root = fixtures::root(name);
+            let present = present(&root);
+            assert_eq!(
+                cores_over(&root, present.as_ref()),
+                counts_over(&root, present.as_ref()).0,
+                "{name}"
+            );
+        }
+    }
+
     #[test]
     fn test_linux_cpu_smt_off_at_run_time() {
         let t = crate::linux::hostile::Tree::new("cpu-smt-off");

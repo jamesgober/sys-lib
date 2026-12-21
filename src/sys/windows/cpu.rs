@@ -53,6 +53,12 @@ pub(crate) fn cpu_counts() -> (Option<usize>, Option<usize>) {
     )
 }
 
+/// The physical cores alone, for the first `cpu::physical()`: the same value
+/// as `cpu_counts().0`.
+pub(crate) fn cpu_cores() -> Option<usize> {
+    cpu_counts().0
+}
+
 pub(crate) fn cpu_identity() -> CpuIdentity {
     let key = Key::local_machine(CPU0);
     let raw_name = key.as_ref().and_then(|k| k.string("ProcessorNameString"));
