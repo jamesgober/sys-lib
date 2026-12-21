@@ -41,6 +41,8 @@ few are faster, and the size budget is measured instead of estimated.
   `net::interfaces()` skips files whose answers the interface list already
   has.
 - `cpu::physical()` no longer counts the packages on its first call.
+- `cpu::has()`, `cpu::features()`, and `Features::contains()` can be inlined
+  into the caller, so a feature check costs well under a nanosecond.
 - The footprint requirement is now a budget the release benchmarks enforce:
   every module adds at most 640 KiB to a stripped binary with default
   features (768 KiB with `device-id`), and a clean release build takes at
