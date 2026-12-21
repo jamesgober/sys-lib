@@ -1,9 +1,11 @@
 //! Device anchors: the platform UUID and serial number of
 //! `IOPlatformExpertDevice`. macOS has no installation id, and the product
-//! serial is the same value as the board's, so it is not counted twice.
+//! serial is the same value as the board's, so it is not counted twice. The
+//! UUID comes from `gethostuuid`, the kernel's copy of the same property, and
+//! from the registry when that call fails.
 //!
-//! Each value goes from its `CFString` through a buffer that is wiped when it
-//! goes, into the caller's, and nowhere else (threat T1).
+//! Each value goes from the call or its `CFString` through a buffer that is
+//! wiped when it goes, into the caller's, and nowhere else (threat T1).
 
 #[cfg(target_os = "macos")]
 use super::iokit::{Cf, Io};
@@ -38,32 +40,36 @@ fn platform_string(
 
 /// The platform UUID from `gethostuuid`, which the kernel parses from the same
 /// `IOPlatformUUID` property: one call, where the registry lookup costs
-/// several times as much. The binary UUID is written out as hex and goes
-/// through the same canonical form as the registry's text, so both give the
-/// same reading. `None` when the call fails (a sandbox may refuse it), and the
-/// registry is read instead.
+/// several times as much. The reading is the one the registry's text gives:
+/// the same 16 bytes, and the same placeholders. `None` when the call fails (a
+/// sandbox may refuse it), and the registry is read instead.
 #[cfg(target_os = "macos")]
 fn host_uuid(out: &mut [u8; ANCHOR_BUF]) -> Option<Reading> {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut binary = Raw::new();
+    /// The 16 bytes, wiped when they go.
+    struct Uuid([u8; 16]);
+    impl Drop for Uuid {
+        fn drop(&mut self) {
+            crypt_io::wipe(&mut self.0);
+        }
+    }
+    let mut uuid = Uuid([0; 16]);
     // Not zero, which waits for ever: the UUID is published early in boot,
     // and a call this early falls back to the registry.
     let wait = super::ffi::Timespec {
         sec: 0,
         nsec: 1_000_000,
     };
-    // SAFETY: the buffer has at least the 16 writable bytes of a `uuid_t`,
-    // and `wait` is a valid `timespec` the call only reads.
-    let rc = unsafe { super::ffi::gethostuuid(binary.0.as_mut_ptr(), &raw const wait) };
+    // SAFETY: the buffer is the 16 writable bytes of a `uuid_t`, and `wait`
+    // is a valid `timespec` the call only reads.
+    let rc = unsafe { super::ffi::gethostuuid(uuid.0.as_mut_ptr(), &raw const wait) };
     if rc != 0 {
         return None;
     }
-    let mut text = Raw::new();
-    for (i, &b) in binary.0[..16].iter().enumerate() {
-        text.0[2 * i] = HEX[usize::from(b >> 4)];
-        text.0[2 * i + 1] = HEX[usize::from(b & 0x0F)];
+    if crate::parse::smbios::uuid_is_placeholder(&uuid.0) {
+        return Some(Reading::Placeholder);
     }
-    Some(canon::uuid_text(&text.0[..32], out))
+    out[..16].copy_from_slice(&uuid.0);
+    Some(Reading::Value(16))
 }
 
 #[cfg(target_os = "macos")]
