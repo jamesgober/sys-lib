@@ -13,7 +13,52 @@
 
 ---
 
-## [0.9.0] - 2026-12-02
+## [0.9.1] - 2026-12-09
+
+Beta: the API is frozen until 2.0. From here a release only fixes and adds.
+
+### Added
+
+- `docs/STABILITY-1.0.md`: what 1.x guarantees (the API, the minimum Rust
+  version, the device id derivation, the stored and printed forms), the 1.0
+  checklist with where each item stands, and the test behind every
+  requirement, edge case, and threat.
+- `Display` for `os::Kind`, `os::FormFactor`, `cpu::Arch`, `cpu::Vendor`,
+  `cpu::Feature`, `gpu::GpuVendor`, `sensors::SensorKind`,
+  `readiness::Profile`, `readiness::Status`, and `bench::Warning`. Each prints
+  its `name()` and honours width and alignment.
+- `tests/requirements.rs`: one test per requirement, named after it.
+- Tests for the edge cases that had none, each naming its case.
+- CI checks every change against the last release with `cargo semver-checks`.
+
+### Changed
+
+- A read the OS refuses now says to allow it in the sandbox or security policy
+  (seccomp, SELinux, the App Sandbox), as well as to run as a user who may
+  read it.
+- `disk::list()` leaves WSL 1's Windows drives (`drvfs`) out unless
+  `include_network`, as it already did for WSL 2's (`9p`).
+
+### Fixed
+
+- The process guard refuses a lock directory on a WSL 1 Windows drive
+  (`/mnt/c`, `drvfs`) unless `allow_network_lock(true)`, as it does on WSL 2.
+  Its filesystem has no `statfs` magic of its own, so it was taken for a local
+  disk; the mount's type name now decides.
+- `power::battery()` and `power::batteries()` return `PermissionDenied` when
+  the security policy refuses `/sys/class/power_supply` (SELinux on Android),
+  instead of reporting no battery.
+- `docs/API.md` said the macOS version is unaffected by
+  `SYSTEM_VERSION_COMPAT`. Under `SYSTEM_VERSION_COMPAT=1`, macOS answers with
+  the compat version ("10.16") on releases that keep one, and sys-lib reports
+  what it answers.
+- `docs/API.md` lists the readiness thresholds (`SWAPPINESS_MAX`,
+  `OPEN_FILES_SERVER`, and the rest), which were public but undocumented.
+- The 0.9.0 entry below carries its release date.
+
+---
+
+## [0.9.0] - 2026-12-09
 
 Alpha: sys-lib now runs in the two start-ups it is built for, a service's boot
 phase 0 and a database start-up, on every platform it supports, in a Docker
@@ -501,7 +546,8 @@ The scaffold and the plan. No functional code yet.
   `dev/ROADMAP.md`.
 - `tests/fixtures/` and `fuzz/` skeletons.
 
-[Unreleased]: https://github.com/jamesgober/sys-lib/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/jamesgober/sys-lib/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/jamesgober/sys-lib/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/jamesgober/sys-lib/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/jamesgober/sys-lib/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/jamesgober/sys-lib/compare/v0.6.0...v0.7.0

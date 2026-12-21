@@ -1066,7 +1066,7 @@ Inside a container the answer is the container image's distribution, which is th
 
 Accuracy is tested against a corpus of real os-release and legacy release files from at least 40 distributions and versions (Ubuntu, Debian, Fedora, RHEL, Rocky, AlmaLinux, CentOS Stream, Amazon Linux, Oracle Linux, SUSE, openSUSE Leap and Tumbleweed, Arch, Manjaro, EndeavourOS, Alpine, Gentoo, NixOS, Void, Linux Mint, Pop!_OS, elementary OS, Kali, Raspberry Pi OS, Clear Linux, Photon, Wolfi, Flatcar, Bottlerocket, Azure Linux, Talos, SteamOS, and more), each with its expected `distro()`, `distro_id()`, `version()`, and `is_like()` answers.
 
-`name()` never fails: a minimal container without os-release (`scratch`, distroless) gives `"Linux"`, and `info().name_source` is `Fallback`. On Windows the product comes from the build number, because the registry's `ProductName` still says "Windows 10" on Windows 11; the version comes from `RtlGetVersion`, which reports the real version whatever the executable's manifest declares. On macOS the version comes from `kern.osproductversion`, unaffected by `SYSTEM_VERSION_COMPAT`; a future major without a known codename prints without one. `kind()` maps Android to `Android` (path-lib's `Os` maps it to `OtherUnix`).
+`name()` never fails: a minimal container without os-release (`scratch`, distroless) gives `"Linux"`, and `info().name_source` is `Fallback`. On Windows the product comes from the build number, because the registry's `ProductName` still says "Windows 10" on Windows 11; the version comes from `RtlGetVersion`, which reports the real version whatever the executable's manifest declares. On macOS the version comes from `kern.osproductversion`, which answers "10.16" to a process run with `SYSTEM_VERSION_COMPAT=1` on releases that keep a compat version (D-088); a future major without a known codename prints without one. `kind()` maps Android to `Android` (path-lib's `Os` maps it to `OtherUnix`).
 
 ```rust
 use sys_lib as sys;
@@ -2462,6 +2462,20 @@ pub struct Check {
 }
 
 #[non_exhaustive] pub enum Status { Pass, Warn, Fail, Unknown }
+
+// The thresholds behind the checks, public so a caller can show or reuse them.
+pub const SWAPPINESS_MIN: u64 = 1;
+pub const SWAPPINESS_MAX: u64 = 10;
+pub const MAX_MAP_COUNT_MIN: u64 = 262_144;
+pub const DIRTY_BACKGROUND_MAX: u64 = 5;      // percent
+pub const DIRTY_MAX: u64 = 15;                // percent
+pub const OPEN_FILES_SERVER: u64 = 65_536;    // database and web server profiles
+pub const OPEN_FILES_GENERAL: u64 = 4_096;    // every other profile
+pub const OPEN_FILES_FLOOR: u64 = 1_024;      // below this a server fails under load: Fail
+pub const BACKLOG_MIN: u64 = 4_096;
+pub const PORTS_MIN: u32 = 28_000;
+pub const FREE_WARN: f32 = 15.0;              // percent free in the data directory
+pub const FREE_FAIL: f32 = 5.0;
 ```
 
 A start-up check of the operating-system settings that decide whether a server performs and stays up under load, with the reason and the fix for each, the way enterprise databases warn at boot. **Read-only:** sys-lib reports and never changes a setting; `fix` tells the operator what to run. Every threshold is a documented constant per profile.

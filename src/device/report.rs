@@ -227,6 +227,59 @@ mod tests {
         assert_eq!(r.confidence, Confidence::None);
     }
 
+    /// Every anchor `Present`, but `changed` in the state given.
+    fn with(changed: &[(Anchor, SourceState)]) -> Vec<SourceStatus> {
+        let mut all = sources(SourceState::Present);
+        for s in &mut all {
+            if let Some(&(_, state)) = changed.iter().find(|(a, _)| *a == s.anchor) {
+                s.state = state;
+            }
+        }
+        all
+    }
+
+    /// E-45: no `/etc/machine-id` (WSL without systemd): the report says the
+    /// install id is absent and that the default basis has no source.
+    #[test]
+    fn test_report_missing_install_id_says_why() {
+        // The install id on Linux and Windows; macOS uses the platform UUID.
+        let anchor = Basis::Install.anchors()[0];
+        let r = assess(with(&[(anchor, SourceState::Absent)]), false, true);
+        assert!(!r.default_basis_available);
+        assert_eq!(r.confidence, Confidence::None);
+        assert!(
+            r.to_string()
+                .lines()
+                .any(|l| l.starts_with(anchor.name()) && l.ends_with("absent"))
+        );
+    }
+
+    /// E-73: Linux without root: the DMI anchors show `PermissionDenied`.
+    #[test]
+    fn test_report_dmi_without_root_shows_permission_denied() {
+        let r = assess(
+            with(&[
+                (Anchor::PlatformUuid, SourceState::PermissionDenied),
+                (Anchor::BoardSerial, SourceState::PermissionDenied),
+                (Anchor::ProductSerial, SourceState::PermissionDenied),
+            ]),
+            false,
+            false,
+        );
+        let text = r.to_string();
+        for name in ["platform UUID", "board serial", "product serial"] {
+            assert!(
+                text.lines()
+                    .any(|l| l.starts_with(name) && l.ends_with("permission denied")),
+                "{text}"
+            );
+        }
+        // The install id does not need root (macOS rests on the platform UUID).
+        if !cfg!(any(target_os = "macos", target_os = "ios")) {
+            assert!(r.default_basis_available);
+        }
+    }
+
     #[test]
     fn test_report_live_has_every_source_and_no_values() {
         let r = report();

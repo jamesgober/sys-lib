@@ -49,9 +49,11 @@
 //!
 //! ## Status
 //!
-//! `0.9.0`, alpha: a service's boot phase 0 and a database start-up run on it
-//! (`examples/boot.rs` and `examples/database.rs`) on Linux, macOS, Windows,
-//! FreeBSD, in a Docker container with limits, and in a Kubernetes pod. Every
+//! `0.9.1`, beta: the API is frozen until 2.0, with every requirement and its
+//! test in `docs/STABILITY-1.0.md`. A service's boot phase 0 and a database
+//! start-up run on it (`examples/boot.rs` and `examples/database.rs`) on Linux,
+//! macOS, Windows, FreeBSD, in a Docker container with limits, and in a
+//! Kubernetes pod. Every
 //! threat in the model has an attack test, with the defences and their costs in
 //! `docs/SECURITY.md`; every reading is measured
 //! against the crates people use for it in `docs/PERFORMANCE.md`. Feature complete

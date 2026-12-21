@@ -87,6 +87,8 @@ fn child_holds_the_lock() {
     }
 }
 
+/// E-68: on Windows the second process cannot read the locked file, so the
+/// holder's pid comes from the `.pid` file beside it.
 #[test]
 fn test_guard_second_process_is_refused_with_the_holder_pid() {
     if common::role().is_some() {

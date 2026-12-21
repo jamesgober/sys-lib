@@ -130,4 +130,21 @@ mod tests {
             assert_eq!(name(&fixtures::root(f)).unwrap(), "fixture-host", "{f}");
         }
     }
+
+    /// E-95: a host name that is not UTF-8 is converted lossily, and one
+    /// longer than 255 bytes is cut at 255, on a character boundary.
+    #[test]
+    fn test_linux_host_name_lossy_and_bounded() {
+        let t = crate::linux::hostile::Tree::new("hostname");
+        let path = "/proc/sys/kernel/hostname";
+        t.bytes(path, b"caf\xe9-host\n");
+        assert_eq!(name(&t.root()).unwrap(), "caf\u{fffd}-host");
+        t.file(path, &format!("{}\n", "h".repeat(300)));
+        assert_eq!(name(&t.root()).unwrap(), "h".repeat(MAX_NAME));
+        // Each invalid byte becomes a 3-byte replacement character.
+        t.bytes(path, &[0xff; 300]);
+        let n = name(&t.root()).unwrap();
+        assert!(n.len() <= MAX_NAME && n.chars().all(|c| c == '\u{fffd}'));
+        assert_eq!(n, name(&t.root()).unwrap());
+    }
 }

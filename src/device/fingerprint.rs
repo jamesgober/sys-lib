@@ -282,6 +282,9 @@ mod tests {
         );
     }
 
+    /// E-78: truncated, extended, wrong-magic, future-version,
+    /// non-zero-reserved, inconsistent-bitmap, and bad-checksum input is
+    /// `Malformed`, never a panic.
     #[test]
     fn test_fingerprint_e78_every_bad_form_is_malformed() {
         let good = with(FULL).to_bytes();

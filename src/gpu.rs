@@ -59,6 +59,13 @@ pub enum GpuVendor {
     Other,
 }
 
+/// The same text as [`GpuVendor::name`].
+impl core::fmt::Display for GpuVendor {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(self.name())
+    }
+}
+
 impl GpuVendor {
     /// The vendor for a PCI vendor id.
     #[must_use]

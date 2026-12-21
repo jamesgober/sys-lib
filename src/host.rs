@@ -354,6 +354,21 @@ mod tests {
         }
     }
 
+    /// E-99: the boot time does not move between readings (it is the kernel's
+    /// boot instant, not "now minus the uptime"), and the uptime never goes
+    /// back.
+    #[test]
+    fn test_host_boot_time_stable_and_uptime_monotonic() {
+        let (boot, up) = (super::boot_time().unwrap(), super::uptime().unwrap());
+        std::thread::sleep(core::time::Duration::from_millis(20));
+        let (boot2, up2) = (super::boot_time().unwrap(), super::uptime().unwrap());
+        let drift = boot2.duration_since(boot).unwrap_or_else(|e| e.duration());
+        // macOS and FreeBSD move kern.boottime with clock adjustments by
+        // fractions of a second.
+        assert!(drift < core::time::Duration::from_secs(1), "{drift:?}");
+        assert!(up2 >= up, "{up:?} then {up2:?}");
+    }
+
     #[test]
     fn test_host_name_is_not_empty() {
         let name = super::name().unwrap();

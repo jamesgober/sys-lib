@@ -204,6 +204,20 @@ mod tests {
         );
     }
 
+    /// E-43: WSL 2's `eth0` gets a new MAC on every boot, so under WSL the
+    /// permanent MAC anchor is not read at all; elsewhere it is.
+    #[test]
+    fn test_canon_permanent_mac_not_used_under_wsl() {
+        let reading = permanent_mac(&mut buf());
+        assert_eq!(
+            reading == Reading::Unsupported,
+            virt::is_wsl(),
+            "{reading:?}"
+        );
+    }
+
+    /// E-77: a randomized MAC is locally administered, so it never becomes
+    /// the permanent MAC anchor.
     #[test]
     fn test_canon_mac_rules() {
         assert!(mac_is_usable(&[0x00, 0x1b, 0x21, 1, 2, 3]));

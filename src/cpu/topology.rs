@@ -172,6 +172,8 @@ pub fn is_hybrid() -> bool {
 mod tests {
     use super::*;
 
+    /// E-23: the topology is read once and kept: every call returns that
+    /// first reading, whatever hot-plug does later.
     #[test]
     fn test_cpu_topology_live_is_consistent() {
         assert!(cache_line().is_power_of_two());

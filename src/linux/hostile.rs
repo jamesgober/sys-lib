@@ -48,7 +48,7 @@ impl Tree {
         Root::at(&self.0)
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -272,6 +272,8 @@ fn test_attack_t5_values_read_at_different_instants_keep_invariants() {
     assert!(m.host_free <= m.host_total);
 }
 
+/// E-36: an unreachable NFS mount is skipped by default, so `disk::list()`
+/// never calls `statvfs` on it; `include_network: true` lists it.
 #[test]
 fn test_attack_t8_network_mounts_are_never_listed_by_default() {
     // T8: a dead NFS or CIFS mount must not be touched by default: list()

@@ -2,7 +2,8 @@
 //! 0 descriptors held; only the process guard keeps its lock file open). Every
 //! reading is called twice, then this process's open descriptors (Unix) or
 //! handles (Windows) are counted with sys-lib's own reading and must be what
-//! they were before.
+//! they were before. The process's threads are counted the same way: no
+//! reading starts one that outlives it (NFR-5).
 //!
 //! One test in this file, so no other test opens files while it counts.
 
@@ -99,11 +100,18 @@ fn test_attack_t12_no_reading_holds_a_descriptor() {
     // sys-lib's. The second pass must open nothing that outlives it.
     every_reading();
     let before = sys::process::open_files().unwrap();
+    let threads_before = sys::process::threads().unwrap();
     every_reading();
     every_reading();
     let after = sys::process::open_files().unwrap();
+    let threads_after = sys::process::threads().unwrap();
     assert!(
         after <= before,
         "descriptors or handles grew from {before} to {after}"
+    );
+    // NFR-5: no reading leaves a thread running behind it.
+    assert!(
+        threads_after <= threads_before,
+        "threads grew from {threads_before} to {threads_after}"
     );
 }

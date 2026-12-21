@@ -266,6 +266,25 @@ mod tests {
         assert_eq!(l.address_space, Limit::default());
     }
 
+    /// E-34: in a 32-bit process on 64-bit Windows the memory totals are the
+    /// machine's, and the process's own address space (2 or 4 GiB) is the
+    /// `address_space` limit.
+    #[test]
+    fn test_process_windows_address_space_is_the_limit_not_the_total() {
+        let status = memory_status().unwrap();
+        let raw = super::super::mem::memory(crate::mem::MemWant::TOTAL).unwrap();
+        assert_eq!(raw.host_total, status.total_phys);
+        let space = limits().unwrap().address_space;
+        if cfg!(target_pointer_width = "32") {
+            let hard = space.hard.unwrap();
+            assert!(hard <= status.total_virtual && hard <= 4 << 30, "{hard}");
+            assert_eq!(space.soft, space.hard);
+            if status.total_phys > 4 << 30 {
+                assert!(raw.host_total > hard);
+            }
+        }
+    }
+
     #[test]
     fn test_process_windows_live_readings() {
         let parent = parent_id().unwrap();

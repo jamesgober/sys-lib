@@ -288,6 +288,9 @@ mod tests {
         assert_eq!(form_from(false, None, -1, false).value, FormFactor::Unknown);
     }
 
+    /// E-89: an x64 process on Windows on ARM gets `IMAGE_FILE_MACHINE_ARM64`
+    /// as the native machine from `IsWow64Process2`, which names `Aarch64`;
+    /// with `arch()` `X86_64`, `is_translated()` is true.
     #[test]
     fn test_detect_windows_machines_name_architectures() {
         assert_eq!(arch_of(ffi::IMAGE_FILE_MACHINE_AMD64), Some(Arch::X86_64));

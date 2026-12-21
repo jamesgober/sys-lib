@@ -385,6 +385,24 @@ jobs:
       - name: Package
         run: cargo package
 
+  semver:
+    name: API (semver against the last release)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-semver-checks
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks
+      # The API is frozen from 0.9.1 (docs/STABILITY-1.0.md): a release only
+      # fixes and adds. Default features and every feature are both checked.
+      - name: Default features
+        run: cargo semver-checks check-release
+      - name: All features
+        run: cargo semver-checks check-release --all-features
+
   security:
     name: Security (audit + deny)
     runs-on: ubuntu-latest

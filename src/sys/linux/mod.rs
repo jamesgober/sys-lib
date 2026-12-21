@@ -308,7 +308,20 @@ pub(crate) fn filesystem(path: &Path) -> Option<FsKind> {
     // SAFETY: `statfs` succeeded, so it initialised `buf`.
     let st = unsafe { buf.assume_init() };
     // The magic is a 32-bit value stored in a signed word.
-    Some(fs_kind(st.ftype as u32))
+    let kind = fs_kind(st.ftype as u32);
+    if kind.name != "other" {
+        return Some(kind);
+    }
+    // A magic with no name: the mount's own type name may still say network
+    // (WSL 1's drvfs, E-44).
+    let resolved = std::fs::canonicalize(path).ok()?;
+    match crate::linux::disk::network_holding(&crate::linux::Root::system(), &resolved) {
+        Some(name) => Some(FsKind {
+            name,
+            network: true,
+        }),
+        None => Some(kind),
+    }
 }
 
 #[cfg(feature = "guard")]

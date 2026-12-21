@@ -236,6 +236,23 @@ mod tests {
         assert!(raw.limit.is_none() && raw.limited_used.is_none());
     }
 
+    /// E-33: pages held by the compressor are not free or inactive, so they
+    /// count in used, as Activity Monitor's "memory used" counts them.
+    #[test]
+    fn test_mem_apple_compressed_pages_count_as_used() {
+        let page = 16_384;
+        let vm = ffi::VmStatistics64 {
+            free_count: 1000,
+            inactive_count: 500,
+            compressor_page_count: 4000,
+            ..ffi::VmStatistics64::default()
+        };
+        let m = crate::mem::from_raw(raw_from(16 * GIB, &vm, page, None));
+        assert_eq!(m.free.raw(), 1500 * page);
+        assert_eq!(m.used.raw(), 16 * GIB - 1500 * page);
+        assert!(m.used.raw() >= 4000 * page);
+    }
+
     #[test]
     fn test_mem_apple_raw_from_speculative_above_free_saturates() {
         // T5: counters read at different instants.

@@ -398,6 +398,47 @@ mod tests {
         assert!(buf.len() >= 32);
     }
 
+    /// E-22: a CPU brought online between two samples (`cpu4` appears): the
+    /// per-core output grows to cover it, a buffer too short for it is
+    /// `TooLarge`, and the total comes from its own line as before.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_cpu_sampler_per_core_follows_hot_plug() {
+        let tree = crate::linux::hostile::Tree::new("hot-plug");
+        let stat = |total: &str, cores: &[&str]| {
+            let mut text = format!("cpu  {total}\n");
+            for (i, c) in cores.iter().enumerate() {
+                text.push_str(&format!("cpu{i} {c}\n"));
+            }
+            text.push_str("intr 0\nbtime 1700000000\n");
+            tree.file("/proc/stat", &text);
+        };
+        stat(
+            "400 0 400 3200 0 0 0 0 0 0",
+            &["100 0 100 800 0 0 0 0 0 0"; 4],
+        );
+        let host = crate::origin::Host {
+            root: tree.root(),
+            net_dev: "/proc/net/dev",
+        };
+        let mut s = Sampler::from(Origin::host(std::sync::Arc::new(host))).unwrap();
+        let mut cores = ["200 0 200 1600 0 0 0 0 0 0"; 5];
+        cores[4] = "50 0 50 100 0 0 0 0 0 0";
+        stat("900 0 900 6200 0 0 0 0 0 0", &cores);
+        let mut short = [Percent::FULL; 4];
+        assert!(matches!(
+            s.sample_per_core_into(&mut short),
+            Err(Error::TooLarge { limit: 4, .. })
+        ));
+        assert_eq!(short, [Percent::FULL; 4], "nothing written");
+        let (usage, per_core) = s.sample_per_core().unwrap();
+        assert_eq!(usage.used().to_string(), "25.0%");
+        assert_eq!(per_core.len(), 5);
+        assert!(per_core[..4].iter().all(|p| p.to_string() == "20.0%"));
+        // The new CPU has no earlier reading to measure from.
+        assert_eq!(per_core[4], Percent::ZERO);
+    }
+
     const ALL: States = States {
         iowait: true,
         steal: true,

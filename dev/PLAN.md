@@ -554,7 +554,7 @@ All detection is **advisory**. It reports `Unknown` rather than "no" when unsure
 | OS | `name()` | `version()` | `kernel()` | Notes |
 |---|---|---|---|---|
 | Linux | `PRETTY_NAME` from `/etc/os-release`, then `/usr/lib/os-release`, then `"Linux"` | `VERSION_ID` as dotted numbers; rolling releases have none | `/proc/sys/kernel/osrelease` | shell-style quoting per os-release(5); unknown keys ignored |
-| macOS | `"macOS " + version + " " + codename` when known (11 Big Sur to 26 Tahoe); unknown future majors print without a codename | `kern.osproductversion` | `kern.osrelease` | the sysctl, not `SystemVersion.plist`, because `SYSTEM_VERSION_COMPAT=1` makes the plist report 10.16 [verify on CI] |
+| macOS | `"macOS " + version + " " + codename` when known (11 Big Sur to 26 Tahoe); unknown future majors print without a codename | `kern.osproductversion` | `kern.osrelease` | the sysctl, not `SystemVersion.plist`; under `SYSTEM_VERSION_COMPAT=1` the sysctl too answers 10.16 where the release keeps a compat version (D-088) |
 | Windows | `"Windows 11 Pro"`: product from the build number (22000 and later is Windows 11; the registry `ProductName` still says "Windows 10"), edition from `EditionID`, server from `wProductType` | `RtlGetVersion`: major, minor, build; `UBR` from the registry as revision | `"10.0.<build>.<UBR>"` | `GetVersionEx` is not used: it reports the version the manifest declares |
 | Android | `"Android " + ro.build.version.release` | same, parsed | `/proc/sys/kernel/osrelease` | `__system_property_get` |
 | iOS | `"iOS " + kern.osproductversion` (iPadOS on iPads) | same | `kern.osrelease` | |
@@ -974,7 +974,7 @@ Every entry has a test. The ids are stable; the roadmap and the tests refer to t
 - E-14 Linux affinity list with ranges and gaps (`0-3,8-11,64`), and more than 1 024 CPUs: parsed from `Cpus_allowed_list` without a fixed-size mask.
 - E-15 `possible` greater than `present` greater than `online` (VMs often report `possible` 0-127 with 4 present): `logical()` counts **present** CPUs, `online()` counts online ones; per-CPU arrays are sized by `logical()`.
 - E-16 hybrid cores: Intel 8 P-cores with SMT plus 16 E-cores without (24 cores, 32 threads); ARM three-tier clusters: counts and `CoreKind` correct; the name lists core types.
-- E-17 SMT disabled in firmware or through `/sys/devices/system/cpu/smt/control`: `physical == logical`.
+- E-17 SMT disabled in firmware: `physical == logical`. Disabled at run time through `/sys/devices/system/cpu/smt/control`: the sibling threads stay present, so `logical()` counts them (E-15), `online()` counts the running ones, and `physical()` the cores (D-126).
 - E-18 topology hidden in a container: `physical()` falls back to `logical()` with `physical_exact: false`.
 - E-19 Apple silicon: no SMT (`physical == logical`), performance levels reported; a Rosetta 2 process sees `arch() == X86_64`, `native_arch() == Aarch64`, `is_translated() == true`.
 
@@ -1023,7 +1023,7 @@ Every entry has a test. The ids are stable; the roadmap and the tests refer to t
 - E-48 os-release with single and double quotes, backslash escapes, comments, blank lines, invalid lines, and the `/etc/os-release` symlink to `/usr/lib/os-release`: parsed per os-release(5); invalid lines skipped.
 - E-49 Windows 11 whose registry `ProductName` says "Windows 10": named Windows 11 from the build number (22000 and later); Windows Server named from `wProductType` and build (17763 is 2019, 20348 is 2022, 26100 is 2025).
 - E-50 an executable without a Windows 10 compatibility manifest: `RtlGetVersion` still reports the real version (unlike `GetVersionEx`).
-- E-51 macOS with `SYSTEM_VERSION_COMPAT=1`: the real version is reported.
+- E-51 macOS with `SYSTEM_VERSION_COMPAT=1`: `kern.osproductversion` answers with the compat version ("10.16") on releases that keep one, and sys-lib reports what it answers (D-088); `SystemVersion.plist` is never read.
 - E-52 a future macOS major with no known codename, and the jump from 15 to 26: name printed without a codename; version parsed.
 
 **Network**
@@ -1081,12 +1081,12 @@ Every entry has a test. The ids are stable; the roadmap and the tests refer to t
 - E-94 locale `C`, `POSIX`, or `C.UTF-8`: `locale()` is `None`.
 - E-95 host name not valid UTF-8 or longer than 255 bytes: lossy UTF-8 conversion, truncated at 255 bytes, documented.
 - E-96 `/proc` mounted with `hidepid=2`: `/proc/1/*` unreadable; container detection uses the remaining checks.
-- E-97 seccomp or a sandbox blocking a call (`statvfs` returns `EPERM`, `sysctl` denied in the macOS App Sandbox): `PermissionDenied` naming the call.
+- E-97 seccomp or a sandbox blocking a call (`statvfs` returns `EPERM`, `sysctl` denied in the macOS App Sandbox): `PermissionDenied` naming the reading, with a hint that names the sandbox; naming the call itself needs a field the 1.x error cannot gain (D-126).
 - E-98 gVisor and Firecracker: different `/proc` content; fixtures pass.
 - E-99 the wall clock stepping backwards: `boot_time()` from `btime` is stable; `uptime()` is monotonic.
 - E-100 no cpufreq directory (many VMs, some ARM boards): `frequency()` fields `None`.
 
-Every FR and NFR in section 4 maps to at least one named test in `tests/requirements.rs`, with a comment naming the requirement id; the 1.0 audit lists the mapping.
+Every FR and NFR in section 4 maps to at least one named test in `tests/requirements.rs`, with a comment naming the requirement id. A requirement that needs a process of its own (allocation, thread, and descriptor counts, subprocesses) or a tool (benchmarks, the CI matrix, `cargo deny`) is measured there instead. Every edge case and threat test names its id in its doc comment. `docs/STABILITY-1.0.md` lists the whole mapping (D-125).
 
 ### 19.4 Fuzz targets
 
@@ -1289,3 +1289,5 @@ Other ideas:
 | D-122 | 2026-12-02 | The 0.9 environments run in the `Integration` workflow on every pull request: hosted runners for Linux, Windows, and macOS, a VM for FreeBSD, `docker run --memory --cpus`, and a kind cluster for the Kubernetes pod. Windows 11 and WSL 2 run by hand on the workstation before each release | each environment states what it is known to give (`SYS_LIB_EXPECT_*`), so a wrong limit or a missed container fails the pull request instead of a user's start-up; no hosted runner is Windows 11 or WSL 2 |
 | D-123 | 2026-12-02 | API review against real use, 0.9.0: kept as they are, a default lock directory that another account can change (an old folder with a capability-SID entry inherited from `AppData`) is refused with `RunDirUnavailable`, as on Unix; the readiness report's value names (`noatime`, `relatime`) stay the same words on every platform, with the fix naming each platform's tool | refusing is the guard's purpose and the message says which directory; one set of value names keeps reports comparable across a fleet |
 | D-124 | 2026-12-02 | On Linux, `/proc/self/mountinfo` names the container runtime when nothing stronger does: a `/etc/hosts` or `/etc/hostname` bound from a `kubelet/pods/` directory is containerd (the CRI runtime), and the overlay root's layers under `/var/lib/docker/` are Docker, under a containerd snapshotter are containerd. Strong evidence, after the marker files and `/proc/1/cgroup`. `/run/systemd/container` is read last of the naming checks | Ubuntu images carry `/run/systemd/container` saying `docker` wherever they run, so the first CI run of the kind pod read Docker; and a pod on cgroup v2 with a cgroup namespace shows `0::/` in `/proc/1/cgroup` and containerd writes no marker, so the 0.9 Kubernetes run would have read `Container::Other`; the paths are the runtime's own, set before the process starts |
+| D-125 | 2026-12-09 | 0.9.1 beta: the API is frozen until 2.0; a release only fixes and adds, and CI runs `cargo semver-checks` against the last release with default and all features. Each requirement has a test named after it in `tests/requirements.rs` (or, where it needs its own process or a tool, the test or job named in `docs/STABILITY-1.0.md`); every edge case test names its id. The enums with a `name()` also implement `Display`, printing that name (FR-24) | the beta exit condition is two weeks without an API change; a check in CI makes that a fact rather than a promise. The requirement map was a sentence in this plan; the audit needs it to be a list of tests that run |
+| D-126 | 2026-12-09 | Edge cases settled for the beta, each with its test: WSL 1's `drvfs` is a network filesystem for the guard and for `disk::list`, found by its mountinfo type name when its `statfs` magic has no name (E-44); SELinux refusing `/sys/class/power_supply` is `PermissionDenied`, a missing directory still no battery (E-90); SMT turned off at run time leaves `logical()` counting present threads (E-17 amended to E-15's rule); `PermissionDenied` names the reading and the sandbox, not the call (E-97 amended; a `call` field is a 2.0 change); macOS under `SYSTEM_VERSION_COMPAT=1` reports what the sysctl answers (E-51 amended to D-088) | the tests showed the code and five edge cases disagreeing. Two were bugs and are fixed. Three edge cases asked for what the code deliberately does differently, for reasons already recorded, or for an API change the freeze rules out |

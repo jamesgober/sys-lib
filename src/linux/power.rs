@@ -108,8 +108,18 @@ pub(crate) fn battery(s: &Supply) -> RawBattery {
 /// `PermissionDenied` when SELinux refuses the class directory or a `uevent`
 /// (E-90).
 pub(crate) fn batteries(root: &Root) -> Result<Vec<RawBattery>> {
+    let names = supplies(root);
+    if names.is_empty() {
+        // No supply listed: a missing class directory means none, a refused
+        // one is not an answer (E-90).
+        if let Err(e) = std::fs::read_dir(root.resolve(CLASS))
+            && e.kind() == std::io::ErrorKind::PermissionDenied
+        {
+            return Err(Error::io("battery", CLASS, e));
+        }
+    }
     let mut out = Vec::new();
-    for name in supplies(root) {
+    for name in names {
         if !is_system_battery(root, &name) {
             continue;
         }
@@ -167,6 +177,8 @@ mod tests {
         t
     }
 
+    /// E-81: a wireless mouse's battery (`scope` Device) is left out of
+    /// `has_battery` and the batteries.
     #[test]
     fn test_power_laptop_tree() {
         let t = laptop("power-tree");
@@ -198,6 +210,28 @@ mod tests {
         assert!(!has_battery(&t.root()));
         assert!(batteries(&t.root()).unwrap().is_empty());
         assert_eq!(on_ac(&t.root()), None);
+    }
+
+    /// E-90: SELinux (Android) refusing the class directory is
+    /// `PermissionDenied`, not "no battery"; a missing directory stays none.
+    #[cfg(unix)]
+    #[test]
+    fn test_power_refused_class_directory_is_permission_denied() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = Tree::new("power-refused");
+        t.mkdir("/sys/class/power_supply/BAT0");
+        let class = t.path().join("sys/class/power_supply");
+        std::fs::set_permissions(&class, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads through any mode: nothing to test there.
+        let refused = std::fs::read_dir(&class).is_err();
+        let result = batteries(&t.root());
+        std::fs::set_permissions(&class, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if refused {
+            assert!(
+                matches!(result, Err(Error::PermissionDenied { .. })),
+                "{result:?}"
+            );
+        }
     }
 
     #[test]

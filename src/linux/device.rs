@@ -125,6 +125,50 @@ mod tests {
         assert_eq!(read_it(&t.root(), Anchor::ProductSerial), Reading::Value(6));
     }
 
+    /// E-45: WSL without systemd may have no `/etc/machine-id` (nor the D-Bus
+    /// copy): the install id is absent, so `Basis::Install` has nothing to
+    /// rest on and `device::id` answers `NoIdentifierSource`.
+    #[test]
+    fn test_device_wsl_without_machine_id_is_absent() {
+        let t = Tree::new("wsl-no-mid");
+        t.put(
+            "/proc/sys/kernel/osrelease",
+            b"6.6.87.2-microsoft-standard-WSL2\n",
+        );
+        t.put("/proc/sys/kernel/hostname", b"WINDOWS-PC\n");
+        assert_eq!(read_it(&t.root(), Anchor::InstallId), Reading::Absent);
+    }
+
+    /// E-73: the DMI identifier files are readable by root only. A refusal
+    /// is `PermissionDenied`, so the report can say why `Basis::Hardware`
+    /// has no source; a missing file is `Absent`.
+    #[test]
+    fn test_device_dmi_without_root_is_permission_denied() {
+        assert_eq!(
+            failed(ErrorKind::PermissionDenied),
+            Reading::PermissionDenied
+        );
+        assert_eq!(failed(ErrorKind::NotFound), Reading::Absent);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let t = Tree::new("dmi-root-only");
+            for file in ["product_uuid", "board_serial"] {
+                let abs = format!("/sys/class/dmi/id/{file}");
+                t.put(&abs, b"PF3XYZ\n");
+                let path = t.path().join(abs.trim_start_matches('/'));
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+            }
+            let probe = t.path().join("sys/class/dmi/id/product_uuid");
+            // Root reads the file anyway; only an unprivileged run is refused.
+            if std::fs::read(&probe).is_err() {
+                for anchor in [Anchor::PlatformUuid, Anchor::BoardSerial] {
+                    assert_eq!(read_it(&t.root(), anchor), Reading::PermissionDenied);
+                }
+            }
+        }
+    }
+
     #[test]
     fn test_device_fixtures_hold_fake_identifiers_only() {
         // The fixtures' machine id is the fixed fake value capture.sh writes.

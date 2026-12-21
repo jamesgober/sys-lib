@@ -44,6 +44,13 @@ pub enum Kind {
     Other,
 }
 
+/// The same text as [`Kind::name`].
+impl fmt::Display for Kind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.name())
+    }
+}
+
 impl Kind {
     /// The lowercase name: `"linux"`, `"windows"`, `"macos"`, ...
     ///
@@ -388,6 +395,13 @@ pub enum FormFactor {
     /// Not known. Inside a VM the chassis describes virtual hardware, so this
     /// is the answer there.
     Unknown,
+}
+
+/// The same text as [`FormFactor::name`].
+impl fmt::Display for FormFactor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.name())
+    }
 }
 
 impl FormFactor {

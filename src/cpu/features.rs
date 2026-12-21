@@ -169,6 +169,13 @@ impl Features {
     }
 }
 
+/// The same text as [`Feature::name`].
+impl fmt::Display for Feature {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.name())
+    }
+}
+
 impl fmt::Display for Features {
     /// The names, space-separated, for a log line: `"sse2 sse3 ... avx2 aes"`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
