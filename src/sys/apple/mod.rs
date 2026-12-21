@@ -24,7 +24,7 @@ mod report;
 mod topology;
 
 use std::{
-    ffi::{CStr, c_char, c_void},
+    ffi::{CStr, c_char, c_int, c_uint, c_void},
     mem::MaybeUninit,
     sync::atomic::{AtomicU64, Ordering},
     time::Duration,
@@ -126,6 +126,35 @@ fn sysctl_value<T: Plain>(name: &CStr) -> core::result::Result<T, SysctlError> {
     let rc = unsafe {
         ffi::sysctlbyname(
             name.as_ptr(),
+            (&raw mut value).cast::<c_void>(),
+            &raw mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 {
+        return Err(SysctlError::Errno(last_errno()));
+    }
+    if len != core::mem::size_of::<T>() {
+        return Err(SysctlError::Size(len));
+    }
+    Ok(value)
+}
+
+/// A sysctl named by number that answers with exactly one `T`: the same
+/// value as by name, without the kernel looking the name up first.
+fn sysctl_mib_value<T: Plain, const N: usize>(
+    mut mib: [c_int; N],
+) -> core::result::Result<T, SysctlError> {
+    let mut value = T::default();
+    let mut len = core::mem::size_of::<T>();
+    // SAFETY: `mib` is `N` integers the call only reads; `value` is `len`
+    // writable bytes, the call writes at most `len`, and `Plain` makes any
+    // bytes it writes a valid `T`.
+    let rc = unsafe {
+        ffi::sysctl(
+            mib.as_mut_ptr(),
+            N as c_uint,
             (&raw mut value).cast::<c_void>(),
             &raw mut len,
             std::ptr::null_mut(),

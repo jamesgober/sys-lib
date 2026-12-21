@@ -36,10 +36,41 @@ fn platform_string(
     }
 }
 
+/// The platform UUID from `gethostuuid`, which the kernel parses from the same
+/// `IOPlatformUUID` property: one call, where the registry lookup costs
+/// several times as much. The binary UUID is written out as hex and goes
+/// through the same canonical form as the registry's text, so both give the
+/// same reading. `None` when the call fails (a sandbox may refuse it), and the
+/// registry is read instead.
+#[cfg(target_os = "macos")]
+fn host_uuid(out: &mut [u8; ANCHOR_BUF]) -> Option<Reading> {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut binary = Raw::new();
+    // Not zero, which waits for ever: the UUID is published early in boot,
+    // and a call this early falls back to the registry.
+    let wait = super::ffi::Timespec {
+        sec: 0,
+        nsec: 1_000_000,
+    };
+    // SAFETY: the buffer has at least the 16 writable bytes of a `uuid_t`,
+    // and `wait` is a valid `timespec` the call only reads.
+    let rc = unsafe { super::ffi::gethostuuid(binary.0.as_mut_ptr(), &raw const wait) };
+    if rc != 0 {
+        return None;
+    }
+    let mut text = Raw::new();
+    for (i, &b) in binary.0[..16].iter().enumerate() {
+        text.0[2 * i] = HEX[usize::from(b >> 4)];
+        text.0[2 * i + 1] = HEX[usize::from(b & 0x0F)];
+    }
+    Some(canon::uuid_text(&text.0[..32], out))
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn device_anchor(anchor: Anchor, out: &mut [u8; ANCHOR_BUF]) -> Reading {
     match anchor {
-        Anchor::PlatformUuid => platform_string("IOPlatformUUID", out, canon::uuid_text),
+        Anchor::PlatformUuid => host_uuid(out)
+            .unwrap_or_else(|| platform_string("IOPlatformUUID", out, canon::uuid_text)),
         Anchor::BoardSerial => platform_string("IOPlatformSerialNumber", out, canon::serial),
         _ => Reading::Unsupported,
     }
@@ -54,6 +85,17 @@ pub(crate) fn device_anchor(_anchor: Anchor, _out: &mut [u8; ANCHOR_BUF]) -> Rea
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+
+    /// `gethostuuid` and the registry give the same canonical UUID.
+    #[test]
+    fn test_device_apple_host_uuid_matches_the_registry() {
+        let mut fast = [0u8; ANCHOR_BUF];
+        let mut registry = [0u8; ANCHOR_BUF];
+        let a = host_uuid(&mut fast).expect("gethostuuid answers outside a sandbox");
+        let b = platform_string("IOPlatformUUID", &mut registry, canon::uuid_text);
+        assert_eq!(a, b);
+        assert_eq!(fast, registry);
+    }
 
     #[test]
     fn test_device_apple_anchors() {

@@ -82,6 +82,11 @@ jobs:
           echo "== system_profiler"
           system_profiler SPMemoryDataType -json
           system_profiler SPHardwareDataType -json | grep -v -i -E "serial|uuid|provisioning"
+      - name: Call costs
+        shell: bash
+        run: |
+          clang -O2 -o calls .github/workflows/apple-probe-calls.c
+          ./calls
       - uses: dtolnay/rust-toolchain@stable
       - name: Tests
         shell: bash

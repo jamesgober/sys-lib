@@ -531,6 +531,98 @@ fn test_live_macos_memory_disk_load_and_uptime_match_the_tools() {
     }
 }
 
+/// Every value of `"key" : "value"` in `system_profiler -json` output, in order.
+#[cfg(target_os = "macos")]
+fn json_strings<'a>(json: &'a str, key: &str) -> Vec<&'a str> {
+    let pattern = format!("\"{key}\" : \"");
+    json.lines()
+        .filter_map(|line| {
+            let rest = line.trim().strip_prefix(&pattern)?;
+            rest.strip_suffix("\",").or_else(|| rest.strip_suffix('"'))
+        })
+        .collect()
+}
+
+/// `system_profiler`'s "3 GB" or "512 MB" in bytes; `None` for an empty slot.
+#[cfg(target_os = "macos")]
+fn profiler_size(text: &str) -> Option<u64> {
+    let (n, unit) = text.split_once(' ')?;
+    let n: u64 = n.parse().ok()?;
+    match unit {
+        "GB" => Some(n << 30),
+        "MB" => Some(n << 20),
+        _ => None,
+    }
+}
+
+/// An Intel Mac publishes its SMBIOS table in the IORegistry; the modules and
+/// the Boot ROM version come from it and match `system_profiler`. Apple
+/// silicon has no table, and the modules stay `Unsupported`.
+#[cfg(target_os = "macos")]
+#[test]
+fn test_live_macos_modules_and_firmware_match_system_profiler() {
+    use sys_lib::{Error, mem};
+    let Some(ioreg) = need("ioreg", &["-c", "AppleSMBIOS", "-r", "-d1", "-w0"]) else {
+        return;
+    };
+    let has_table = ioreg.contains("\"SMBIOS\" = <");
+    let modules = mem::modules();
+    if !has_table {
+        assert!(
+            matches!(modules, Err(Error::Unsupported { .. })),
+            "{modules:?}"
+        );
+        return;
+    }
+    assert_eq!(cpu::native_arch(), cpu::Arch::X86_64);
+    let modules = modules.expect("the SMBIOS table is published");
+    if let Some(json) = need("system_profiler", &["SPMemoryDataType", "-json"]) {
+        let sizes: Vec<u64> = json_strings(&json, "dimm_size")
+            .into_iter()
+            .filter_map(profiler_size)
+            .collect();
+        let found: Vec<u64> = modules.iter().map(|m| m.size.raw()).collect();
+        assert_eq!(found, sizes, "{modules:?}");
+        let speeds: Vec<u32> = json_strings(&json, "dimm_speed")
+            .into_iter()
+            .filter_map(|s| s.strip_suffix(" MHz")?.parse().ok())
+            .collect();
+        if speeds.len() == modules.len() {
+            let found: Vec<u32> = modules.iter().filter_map(|m| m.speed_mts).collect();
+            assert_eq!(found, speeds, "{modules:?}");
+        }
+        eprintln!("modules: {modules:?}");
+    }
+    let firmware = host::firmware().expect("an Intel Mac's firmware is UEFI");
+    if let Some(json) = need("system_profiler", &["SPHardwareDataType", "-json"]) {
+        let rom = json_strings(&json, "boot_rom_version");
+        let rom = rom
+            .first()
+            .expect("system_profiler shows the Boot ROM version");
+        let version = firmware.version.expect("SMBIOS type 0 has a version");
+        // Before 2017 `system_profiler` shortens the version, leaving out
+        // ".88Z" and the build date (MBP112.88Z.0138.B17.1602221600).
+        assert!(
+            version == *rom || version.replace(".88Z", "").starts_with(rom),
+            "{version} vs {rom}"
+        );
+        eprintln!("firmware: {version}, date {:?}", firmware.date);
+    }
+    let node = tool(
+        "ioreg",
+        &["-p", "IODeviceTree", "-r", "-d1", "-n", "rom", "-w0"],
+    );
+    let date = node.as_deref().and_then(|text| {
+        let rest = text.split("\"release-date\" = <\"").nth(1)?;
+        let date = rest.split('"').next()?;
+        let [m, d, y]: [&str; 3] = date.split('/').collect::<Vec<_>>().try_into().ok()?;
+        Some(format!("{y}-{m:0>2}-{d:0>2}"))
+    });
+    if let Some(date) = date {
+        assert_eq!(firmware.date, Some(date.as_str()));
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn test_live_windows_memory_disk_and_uptime_match_cim_and_dotnet() {

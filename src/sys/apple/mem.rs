@@ -10,8 +10,21 @@ use crate::{
     mem::{HugePages, MemRaw, MemWant, MemoryEvents, MemoryModule, MemorySource, PagingRaw},
 };
 
-/// Apple silicon's memory is one package with the chip. The registry node an
-/// Intel Mac describes its slots in could not be confirmed, so neither answers.
+/// The type 17 records of the SMBIOS table an Intel Mac publishes in the
+/// IORegistry. Apple silicon has no SMBIOS (its memory is one package with
+/// the chip), and iOS no IOKit: `Unsupported` there.
+#[cfg(target_os = "macos")]
+pub(crate) fn memory_modules() -> Result<Vec<MemoryModule>> {
+    super::iokit::smbios(|table| {
+        crate::parse::smbios::memory_devices(table)
+            .into_iter()
+            .map(crate::mem::module_from)
+            .collect()
+    })
+    .ok_or_else(|| super::unsupported("memory modules"))
+}
+
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn memory_modules() -> Result<Vec<MemoryModule>> {
     Err(super::unsupported("memory modules"))
 }
@@ -122,10 +135,10 @@ fn vm_statistics(what: &'static str) -> Result<ffi::VmStatistics64> {
     Ok(vm)
 }
 
-/// Swap (total, free) from `vm.swapusage`. A kernel without the sysctl has no
-/// swap: all zero.
+/// Swap (total, free) from `vm.swapusage`, by number. A kernel without the
+/// sysctl has no swap: all zero.
 fn swap() -> Result<(u64, u64)> {
-    match super::sysctl_value::<ffi::XswUsage>(c"vm.swapusage") {
+    match super::sysctl_mib_value::<ffi::XswUsage, 2>([ffi::CTL_VM, ffi::VM_SWAPUSAGE]) {
         Ok(x) => Ok((x.total, x.avail)),
         Err(SysctlError::Errno(ffi::ENOENT)) => Ok((0, 0)),
         Err(e) => Err(e.into_error("swap", c"vm.swapusage")),
@@ -290,6 +303,15 @@ mod tests {
         assert_eq!(pressure_level(4), Some(PressureLevel::Critical));
         assert_eq!(pressure_level(0), None);
         assert_eq!(pressure_level(3), None);
+    }
+
+    /// The number and the name reach the same sysctl.
+    #[test]
+    fn test_mem_apple_swap_by_number_is_swap_by_name() {
+        let by_name = super::super::sysctl_value::<ffi::XswUsage>(c"vm.swapusage").unwrap();
+        let (total, free) = swap().unwrap();
+        assert_eq!(total, by_name.total);
+        assert!(free <= total);
     }
 
     #[cfg(target_os = "macos")]

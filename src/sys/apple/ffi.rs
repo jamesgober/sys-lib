@@ -353,6 +353,10 @@ pub(crate) struct RtMsghdr {
 }
 layout!(RtMsghdr, size = 92, align = 4);
 
+// `vm.swapusage` by number (sys/sysctl.h): a fixed name, so no lookup by text.
+pub(crate) const CTL_VM: c_int = 2;
+pub(crate) const VM_SWAPUSAGE: c_int = 5;
+
 // Routing sysctl (sys/sysctl.h, net/route.h).
 pub(crate) const CTL_NET: c_int = 4;
 pub(crate) const PF_ROUTE: c_int = 17;
@@ -761,6 +765,10 @@ unsafe extern "C" {
         newp: *mut c_void,
         newlen: usize,
     ) -> c_int;
+    // unistd.h: the platform UUID the kernel parses from the platform
+    // device's `IOPlatformUUID`. A zero timeout waits for ever.
+    #[cfg(all(target_os = "macos", feature = "device-id"))]
+    pub(crate) fn gethostuuid(uuid: *mut u8, timeout: *const Timespec) -> c_int;
     // mach/mach_init.h, mach/mach_host.h, mach/task.h, mach/vm_map.h, mach/mach_port.h
     pub(crate) safe static mach_task_self_: MachPort;
     pub(crate) safe fn mach_host_self() -> MachPort;
@@ -1113,6 +1121,8 @@ mod tests {
         assert!(IFF_LOOPBACK as c_int == libc::IFF_LOOPBACK);
         assert!(IFF_RUNNING as c_int == libc::IFF_RUNNING);
         assert!(CTL_NET == libc::CTL_NET);
+        assert!(CTL_VM == libc::CTL_VM);
+        assert!(VM_SWAPUSAGE == libc::VM_SWAPUSAGE);
         assert!(PF_ROUTE == libc::PF_ROUTE);
         assert!(NET_RT_IFLIST2 == libc::NET_RT_IFLIST2);
         assert!(HOST_VM_INFO64 == libc::HOST_VM_INFO64);

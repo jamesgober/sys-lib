@@ -255,21 +255,24 @@ fn firmware_version(text: &str) -> &str {
 /// The model from `hw.model` and the firmware from the IORegistry: on Apple
 /// silicon `system-firmware-version` of `/chosen` (not UEFI, so the kind stays
 /// unknown), and the board is the model itself. On Intel the firmware is UEFI,
-/// its version is not read (no property could be confirmed), and the board is
-/// `board-id` of `IOPlatformExpertDevice`. No serial number is read here.
+/// its version and date are the SMBIOS type 0 record's (the Boot ROM version
+/// `system_profiler` shows), and the board is `board-id` of
+/// `IOPlatformExpertDevice`. No serial number is read here.
 #[cfg(target_os = "macos")]
 pub(crate) fn hardware() -> HardwareFacts {
     let model = sysctl_string(c"hw.model");
     let apple_silicon = native_arch() == Arch::Aarch64;
-    let (firmware_kind, firmware_version, board_name) = if apple_silicon {
+    let (firmware_kind, firmware_version, firmware_date, board_name) = if apple_silicon {
         let chosen = Io::at_path(c"IODeviceTree:/chosen");
         let version = chosen.and_then(|e| registry_text(&e, "system-firmware-version"));
         let version = version.map(|v| firmware_version(&v).to_owned());
-        (None, version, model.clone())
+        (None, version, None, model.clone())
     } else {
         let platform = Io::service(c"IOPlatformExpertDevice");
         let board = platform.and_then(|e| registry_text(&e, "board-id"));
-        (Some(FirmwareKind::Uefi), None, board)
+        let bios = super::iokit::smbios(crate::parse::smbios::facts).and_then(|f| f.bios);
+        let (version, date) = bios.map_or((None, None), |b| (b.version, b.date));
+        (Some(FirmwareKind::Uefi), version, date, board)
     };
     HardwareFacts {
         model_vendor: model.as_ref().map(|_| APPLE.to_owned()),
@@ -278,7 +281,7 @@ pub(crate) fn hardware() -> HardwareFacts {
         firmware_kind,
         firmware_vendor: Some(APPLE.to_owned()),
         firmware_version,
-        firmware_date: None,
+        firmware_date,
         board_vendor: board_name.as_ref().map(|_| APPLE.to_owned()),
         board_name,
         board_version: None,
