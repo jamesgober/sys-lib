@@ -49,10 +49,9 @@ Nothing here blocks the beta. Each item is either fixed before 1.0 or recorded h
 
 **Gaps accepted during the build, to revisit.**
 
-- Windows per-core CPU usage past 64 CPUs or with several processor groups is `Unsupported` (the total stays correct), D-047.
-- Windows `mem::activity()` is `Unsupported`, D-049.
-- Windows `host::clock_sync()` is `Ok(None)`, D-054.
-- Windows combines several batteries into one, `net::primary()` is IPv4 only, and a NUMA node's memory is `None` on machines with several nodes, D-058.
+- Windows per-core CPU usage past 64 CPUs or with several processor groups is `Unsupported` (the total stays correct), D-047. Checking it needs a Windows machine with more than 64 logical processors, or a VM split into processor groups with `bcdedit /set groupsize`.
+- Windows `host::clock_sync()` is `Ok(None)`, D-054. The Windows Time counters answer nothing where W32Time is stopped, as on a default desktop; a machine running it (a server or domain member) could show whether they can be believed.
+- Windows combines several batteries into one, and a NUMA node's memory is `None` on machines with several nodes, D-058 (`net::primary()` falls back to IPv6 since D-131). Checking them needs a laptop with two batteries and a machine (or VM) with two NUMA nodes.
 - macOS memory modules and the Intel firmware version are checked on a virtual Intel Mac only (D-135).
 
 **Edge cases short of a full test.**

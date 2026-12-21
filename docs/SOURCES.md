@@ -180,7 +180,7 @@ Network filesystems (`nfs`, `nfs4`, `cifs`, `smb3`, `smbfs`, `fuse.sshfs`, `9p`,
 | MTU, speed | `mtu`, `speed` (Mb/s; `-1` or an error means unknown) | `ifi_mtu` and the 64-bit `ifi_baudrate` from `NET_RT_IFLIST2` (the 32-bit value from `getifaddrs` truncates links above 4 Gb/s) | `Mtu`, `TransmitLinkSpeed` (maximum values mean unknown) |
 | `net::totals()`, `counters()`, `traffic()`, `Sampler` | `/proc/net/dev` (one read; loopback left out of totals) | `sysctl` `NET_RT_IFLIST2` (`if_data64`; the 32-bit counters wrap) | `GetIfTable2` (`MIB_IF_ROW2`, 64-bit; software loopback left out) |
 | `net::connections()` | `/proc/net/snmp` `Tcp:` `CurrEstab`; `/proc/net/sockstat` and `/proc/net/sockstat6` `TCP inuse`, `tw`, `UDP inuse` | `net.inet.tcp.pcbcount`, `net.inet.udp.pcbcount` (the active PCB counts, IPv4 and IPv6 together); established and time-wait `None` | `GetTcpStatisticsEx` (`dwCurrEstab`, `dwNumConns`) and `GetUdpStatisticsEx` (`dwNumAddrs`), IPv4 and IPv6 |
-| default route | `/proc/net/route` (destination and mask 0, up, lowest metric), then `/proc/net/ipv6_route`; the index from `/sys/class/net/<if>/ifindex` | routing table via `sysctl(NET_RT_DUMP)`, netmask checked so a VPN's `0.0.0.0/1` is not the default; IPv6 as a fallback | `GetBestInterfaceEx` towards 0.0.0.0 (IPv4 only) |
+| default route | `/proc/net/route` (destination and mask 0, up, lowest metric), then `/proc/net/ipv6_route`; the index from `/sys/class/net/<if>/ifindex` | routing table via `sysctl(NET_RT_DUMP)`, netmask checked so a VPN's `0.0.0.0/1` is not the default; IPv6 as a fallback | `GetBestInterfaceEx` towards 0.0.0.0, then `::` (D-131) |
 
 Interface names from the OS are validated before they are used in a `/sys` path: no `/`, no `..`, at most 15 bytes on Linux (`IFNAMSIZ` 16 with the NUL).
 
@@ -256,7 +256,7 @@ Interface names from the OS are validated before they are used in a `/sys` path:
 | `mem::pressure()` | the cgroup's `memory.pressure`, else `/proc/pressure/memory` | `kern.memorystatus_vm_pressure_level` (level only) | `QueryMemoryResourceNotification` (level only) |
 | `disk::pressure()` | the cgroup's `io.pressure`, else `/proc/pressure/io` | `Ok(None)` | `Ok(None)` |
 | `mem::events()` | cgroup v2 `memory.events` (`oom_kill`, `oom`, `max`, `high`); v1 `memory.oom_control` (`oom_kill`); else `/proc/vmstat` `oom_kill` | `Ok(None)` | `Ok(None)` |
-| `mem::activity()`, `mem::Sampler` | `/proc/vmstat` `pswpin`, `pswpout`, `pgmajfault` (pages) | `vm_statistics64` `swapins`, `swapouts`, `pageins` | `Unsupported` (the `SYSTEM_PERFORMANCE_INFORMATION` layout cannot be checked against the headers, D-049) |
+| `mem::activity()`, `mem::Sampler` | `/proc/vmstat` `pswpin`, `pswpout`, `pgmajfault` (pages) | `vm_statistics64` `swapins`, `swapouts`, `pageins` | `NtQuerySystemInformation(SystemPerformanceInformation)`: `PageReadCount`, `DirtyPagesWriteCount` (pages), `PageReadIoCount` (D-130) |
 | `mem::huge_pages()` | `/proc/meminfo` `HugePages_Total`, `_Free`, `_Rsvd`, `Hugepagesize`; `/sys/kernel/mm/transparent_hugepage/enabled` | `Ok(None)` | `GetLargePageMinimum` |
 | `mem::modules()` | SMBIOS type 17 from `/sys/firmware/dmi/tables/DMI` (mode 0400: root only) | `Unsupported` (D-059) | SMBIOS type 17 from `GetSystemFirmwareTable('RSMB')` |
 

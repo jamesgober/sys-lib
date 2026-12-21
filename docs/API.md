@@ -1855,7 +1855,7 @@ if let Some(p) = sys::disk::pressure()? {
 pub mod net {
     pub fn interfaces() -> Result<Vec<Interface>>;
     pub fn addresses() -> Result<Vec<IpAddr>>;        // non-loopback, non-link-local addresses of up interfaces
-    pub fn primary() -> Result<Option<Interface>>;    // the one holding the default route (IPv4 only on Windows)
+    pub fn primary() -> Result<Option<Interface>>;    // the one holding the default route
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -13,6 +13,41 @@
 
 ---
 
+## [0.9.2] - 2026-12-21
+
+Second beta. No public API changes: readings that were missing now answer, a
+few are faster, and the size budget is measured instead of estimated.
+
+### Added
+
+- Windows: `mem::activity()` and `mem::Sampler` report swap in, swap out, and
+  major faults, from the counters Performance Monitor shows as Pages Input,
+  Pages Output, and Page Reads. They were `Unsupported`.
+- Intel Macs: `mem::modules()` lists the memory modules, and
+  `host::firmware()` gives the firmware version and date, from the SMBIOS
+  table macOS publishes. Apple silicon has no such table and stays
+  `Unsupported`.
+- A cgroup v1 test fixture captured with swap accounting on, so the cgroup v1
+  swap limit is tested against a real kernel.
+
+### Changed
+
+- Windows: `net::primary()` falls back to the IPv6 default route when there
+  is no IPv4 one, as on Linux and macOS.
+- macOS: `device::id` reads the platform UUID with one system call
+  (`gethostuuid`), falling back to the IORegistry; 6 to 18 times faster, with
+  the same ids. `mem::snapshot()` and the CPU counts make fewer calls.
+- Linux: the first `cpu::physical()` reads fewer files, and
+  `net::interfaces()` skips files whose answers the interface list already
+  has.
+- `cpu::physical()` no longer counts the packages on its first call.
+- The footprint requirement is now a budget the release benchmarks enforce:
+  every module adds at most 640 KiB to a stripped binary with default
+  features (768 KiB with `device-id`), and a clean release build takes at
+  most 10 seconds on a CI runner.
+
+---
+
 ## [0.9.1] - 2026-12-09
 
 Beta: the API is frozen until 2.0. From here a release only fixes and adds.
@@ -546,7 +581,8 @@ The scaffold and the plan. No functional code yet.
   `dev/ROADMAP.md`.
 - `tests/fixtures/` and `fuzz/` skeletons.
 
-[Unreleased]: https://github.com/jamesgober/sys-lib/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/jamesgober/sys-lib/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/jamesgober/sys-lib/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/jamesgober/sys-lib/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/jamesgober/sys-lib/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/jamesgober/sys-lib/compare/v0.7.0...v0.8.0

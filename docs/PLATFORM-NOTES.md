@@ -63,14 +63,13 @@ Everything below is checked by compiling and on CI runners, which are virtual ma
 |---|---|---|
 | `host::clock_sync()` | `Ok(None)` | no unprivileged call tells: a healthy machine can report adjustment disabled with W32Time stopped |
 | `cpu::load()`, pressure, `mem::events()` | `Ok(None)` | no such measure |
-| `mem::activity()` | `Unsupported` | the layout of the system call's structure cannot be checked against the headers |
 | per-core CPU usage past 64 CPUs or with several processor groups | `Unsupported` | the per-group call is not verified; the total stays correct |
 | `power::batteries()` | one combined entry | per-battery calls are not verified |
 | `cpu::numa_nodes()` memory | `None` with several nodes | Windows offers free memory per node, not attached memory |
-| `net::primary()` | IPv4 only | an IPv6-only default route gives `None` |
 | `host::sessions()` | `Unsupported` where wtsapi32 is missing; other users' sessions left out without the right | the DLL is loaded at run time |
 | `host::timezone().abbreviation`, `os::codename()` | `None` | none exists |
 
+- `mem::activity()` counts every page read to resolve a hard fault, from the paging files and mapped files alike (Pages Input/sec), so loading a program counts as swap in; swap out is the modified page writer (Pages Output/sec). The counters are 32 bits: a sample across a wrap reads as no activity (D-130).
 - `process::launch()` calls a process in session 0 with no console a service. A scheduled task running as SYSTEM looks the same.
 - A host with Hyper-V, WSL 2, or virtualization-based security enabled is not reported as a VM, though CPUID says "Microsoft Hv": the root-partition flag tells them apart.
 - `net::totals()` costs milliseconds here, not microseconds: sample it, do not poll it in a tight loop.
