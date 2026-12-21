@@ -195,24 +195,67 @@ pub(crate) fn interfaces(options: &InterfaceOptions) -> Result<Vec<Interface>> {
     Ok(out)
 }
 
-/// The interface the route to anywhere leaves by: the default route, IPv4.
-/// No route is `None`; a machine with an IPv6 default route alone has none here.
+/// The interface the route to anywhere leaves by: the IPv4 default route, and
+/// on a machine without one, the IPv6 default route. No route is `None`.
 pub(crate) fn primary_interface() -> Result<Option<u32>> {
+    first_route(best_interface_v4, best_interface_v6)
+}
+
+/// The IPv4 answer when it names an interface, else the IPv6 one. IPv6 is asked
+/// only when IPv4 has no route, so a dual-stack machine keeps its IPv4 answer;
+/// an error from either family is returned as it is.
+fn first_route(
+    v4: impl FnOnce() -> Result<Option<u32>>,
+    v6: impl FnOnce() -> Result<Option<u32>>,
+) -> Result<Option<u32>> {
+    match v4()? {
+        Some(index) => Ok(Some(index)),
+        None => v6(),
+    }
+}
+
+/// The interface toward `0.0.0.0`, the IPv4 "anywhere" address.
+fn best_interface_v4() -> Result<Option<u32>> {
     let anywhere = ffi::SockaddrIn {
         family: ffi::AF_INET,
         port: 0,
         addr: 0,
         zero: [0; 8],
     };
-    let mut index = 0u32;
-    // SAFETY: `anywhere` is a whole SOCKADDR_IN, read by its family; `index` is
-    // a writable local.
-    let code = unsafe {
-        ffi::GetBestInterfaceEx(
-            (&raw const anywhere).cast::<ffi::Sockaddr>(),
-            &raw mut index,
-        )
+    // SAFETY: `anywhere` is a whole SOCKADDR_IN that outlives the call.
+    unsafe { best_interface((&raw const anywhere).cast::<ffi::Sockaddr>()) }
+}
+
+/// The interface toward `::`, the IPv6 "anywhere" address.
+fn best_interface_v6() -> Result<Option<u32>> {
+    let anywhere = ffi::SockaddrIn6 {
+        family: ffi::AF_INET6,
+        port: 0,
+        flowinfo: 0,
+        addr: [0; 16],
+        scope_id: 0,
     };
+    // SAFETY: `anywhere` is a whole SOCKADDR_IN6 that outlives the call.
+    unsafe { best_interface((&raw const anywhere).cast::<ffi::Sockaddr>()) }
+}
+
+/// `GetBestInterfaceEx` for one destination. No route is `None`.
+///
+/// # Safety
+///
+/// `destination` points to a whole socket address of the family its first
+/// field names (`SOCKADDR_IN` or `SOCKADDR_IN6`), valid for the call.
+unsafe fn best_interface(destination: *const ffi::Sockaddr) -> Result<Option<u32>> {
+    let mut index = 0u32;
+    // SAFETY: the caller passes a whole address of the family it names, which
+    // the call reads by that family; `index` is a writable local.
+    let code = unsafe { ffi::GetBestInterfaceEx(destination, &raw mut index) };
+    route_result(code, index)
+}
+
+/// The answer for a `GetBestInterfaceEx` result code: the codes that mean no
+/// route are `None`.
+fn route_result(code: u32, index: u32) -> Result<Option<u32>> {
     match code {
         ffi::ERROR_SUCCESS => Ok(Some(index)),
         ffi::ERROR_NOT_FOUND
@@ -609,9 +652,55 @@ mod tests {
     }
 
     #[test]
+    fn test_net_windows_primary_ipv4_first_then_ipv6() {
+        let os = |code: i32| Error::Os {
+            what: "default route",
+            call: "GetBestInterfaceEx",
+            code,
+        };
+        // IPv4 answers: IPv6 is never asked.
+        let v6_unasked = || -> Result<Option<u32>> { panic!("IPv6 asked") };
+        assert_eq!(first_route(|| Ok(Some(4)), v6_unasked).unwrap(), Some(4));
+        // No IPv4 route: the IPv6 answer, whatever it is.
+        assert_eq!(first_route(|| Ok(None), || Ok(Some(6))).unwrap(), Some(6));
+        assert_eq!(first_route(|| Ok(None), || Ok(None)).unwrap(), None);
+        assert!(matches!(
+            first_route(|| Ok(None), || Err(os(87))),
+            Err(Error::Os { code: 87, .. })
+        ));
+        // An IPv4 error is not hidden by an IPv6 route.
+        assert!(matches!(
+            first_route(|| Err(os(5)), || Ok(Some(6))),
+            Err(Error::Os { code: 5, .. })
+        ));
+    }
+
+    #[test]
+    fn test_net_windows_route_result_codes() {
+        assert_eq!(route_result(ffi::ERROR_SUCCESS, 7).unwrap(), Some(7));
+        for code in [
+            ffi::ERROR_NOT_FOUND,
+            ffi::ERROR_NETWORK_UNREACHABLE,
+            ffi::ERROR_HOST_UNREACHABLE,
+            ffi::ERROR_NO_DATA,
+        ] {
+            assert_eq!(route_result(code, 7).unwrap(), None, "{code}");
+        }
+        assert!(matches!(
+            route_result(87, 7),
+            Err(Error::Os { code: 87, .. })
+        ));
+    }
+
+    #[test]
     fn test_net_windows_live_default_route_and_dns() {
-        if let Some(index) = primary_interface().unwrap() {
-            let list = interfaces(&InterfaceOptions::default()).unwrap();
+        let v4 = best_interface_v4().unwrap();
+        let v6 = best_interface_v6().unwrap();
+        // With an IPv4 route the answer is the IPv4 one, as before the
+        // fallback; without one, the IPv6 one.
+        assert_eq!(primary_interface().unwrap(), v4.or(v6));
+        let list = interfaces(&InterfaceOptions::default()).unwrap();
+        for index in [v4, v6].into_iter().flatten() {
             assert!(list.iter().any(|i| i.index == index), "{index}");
         }
         let d = dns().unwrap();
