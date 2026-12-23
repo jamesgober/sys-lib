@@ -11,6 +11,12 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Linux: the first `cpu::topology()`, `cpu::caches()`, or `cpu::numa_nodes()`
+  opens about a thousand fewer files. The NUMA nodes come from the directory
+  instead of from trying every number, and the threads of a core are read once.
+
 ### Fixed
 
 - Linux on Amazon EC2: `sensors::temperatures()` no longer lists the NVMe

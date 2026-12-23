@@ -1,8 +1,11 @@
 //! Topology on Linux: one small directory per CPU under
 //! `/sys/devices/system/cpu`, cache instances under each CPU's `cache/`, and
 //! NUMA nodes under `/sys/devices/system/node`. CPU numbers come from the
-//! `present` list; everything else is a fixed path from a number, so nothing
-//! read from a file becomes part of a path.
+//! `present` list and node numbers from the directory; every path is built
+//! from a number, so nothing read from a file becomes part of a path.
+//!
+//! Threads of one core share their files' contents, so each core is read once:
+//! on a large server the walk is most of the cost of the first call.
 
 use std::collections::BTreeMap;
 
@@ -16,8 +19,10 @@ use crate::{
 
 /// The most CPUs walked (T7).
 const MAX_CPUS: usize = 16_384;
-/// The most NUMA nodes and per-CPU cache levels looked at.
+/// The most NUMA nodes and per-CPU cache levels looked at. The node directory
+/// also holds a few files (`online`, `possible`, `has_memory`, and others).
 const MAX_NODES: u32 = 1024;
+const MAX_NODE_ENTRIES: usize = MAX_NODES as usize + 64;
 const MAX_CACHES: u32 = 16;
 
 fn number(root: &Root, path: &str) -> Option<u64> {
@@ -50,6 +55,24 @@ struct Cpu {
     package: u32,
     siblings: Vec<u32>,
     capacity: Option<u16>,
+}
+
+/// The first CPU of each core, and any CPU no earlier list covers.
+fn cpus(root: &Root, present: &[u32]) -> Vec<Cpu> {
+    let mut covered = CpuSet::empty();
+    let mut out = Vec::new();
+    for &n in present {
+        if covered.contains(n as usize) {
+            continue;
+        }
+        if let Some(c) = cpu(root, n) {
+            for &s in &c.siblings {
+                covered.insert(s as usize);
+            }
+            out.push(c);
+        }
+    }
+    out
 }
 
 fn cpu(root: &Root, number: u32) -> Option<Cpu> {
@@ -100,22 +123,39 @@ fn core_kind(
 fn caches(root: &Root, cpus: &[u32]) -> Vec<Cache> {
     // One entry per instance: an instance is level, kind, and its CPU list.
     let mut seen: BTreeMap<(u8, u8, Vec<u32>), Cache> = BTreeMap::new();
+    // CPUs whose caches are all known from another CPU's.
+    let mut done = CpuSet::empty();
     for &cpu in cpus {
+        if done.contains(cpu as usize) {
+            continue;
+        }
+        // The CPUs that share every cache of this one: the threads of its
+        // core. Emptied by a cache that cannot be read in full, so that the
+        // others are still asked.
+        let mut same: Option<Vec<u32>> = None;
         for index in 0..MAX_CACHES {
             let dir = format!("/sys/devices/system/cpu/cpu{cpu}/cache/index{index}");
             let Some(level) = number(root, &format!("{dir}/level")) else {
                 break;
             };
             let Ok(level) = u8::try_from(level) else {
+                same = Some(Vec::new());
                 continue;
             };
             let kind = match root.text(&format!("{dir}/type")).as_deref().map(str::trim) {
                 Some("Data") => CacheKind::Data,
                 Some("Instruction") => CacheKind::Instruction,
                 Some("Unified") => CacheKind::Unified,
-                _ => continue,
+                _ => {
+                    same = Some(Vec::new());
+                    continue;
+                }
             };
             let shared_by = list(root, &format!("{dir}/shared_cpu_list")).unwrap_or_default();
+            match &mut same {
+                Some(same) => same.retain(|c| shared_by.contains(c)),
+                None => same = Some(shared_by.clone()),
+            }
             let tag = kind as u8;
             if seen.contains_key(&(level, tag, shared_by.clone())) {
                 continue;
@@ -124,6 +164,7 @@ fn caches(root: &Root, cpus: &[u32]) -> Vec<Cache> {
                 .text(&format!("{dir}/size"))
                 .and_then(|s| cache_size(&s))
             else {
+                same = Some(Vec::new());
                 continue;
             };
             let line = number(root, &format!("{dir}/coherency_line_size"))
@@ -140,6 +181,9 @@ fn caches(root: &Root, cpus: &[u32]) -> Vec<Cache> {
                 },
             );
         }
+        for c in same.unwrap_or_default() {
+            done.insert(c as usize);
+        }
     }
     seen.into_values().collect()
 }
@@ -152,8 +196,15 @@ pub(crate) fn node_memory(data: &str) -> Option<Bytes> {
 }
 
 fn numa(root: &Root) -> Vec<NumaNode> {
+    let mut ids: Vec<u32> = root
+        .dir_names("/sys/devices/system/node", MAX_NODE_ENTRIES)
+        .iter()
+        .filter_map(|n| parse_u64(n.strip_prefix("node")?.as_bytes()))
+        .filter_map(|n| u32::try_from(n).ok().filter(|&n| n < MAX_NODES))
+        .collect();
+    ids.sort_unstable();
     let mut out = Vec::new();
-    for id in 0..MAX_NODES {
+    for id in ids {
         let dir = format!("/sys/devices/system/node/node{id}");
         let Some(cpus) = list(root, &format!("{dir}/cpulist")) else {
             continue;
@@ -169,7 +220,7 @@ fn numa(root: &Root) -> Vec<NumaNode> {
 /// Reads the whole layout. Everything is empty where `/sys` is hidden.
 pub(crate) fn read(root: &Root) -> TopologyFacts {
     let present: Vec<u32> = list(root, "/sys/devices/system/cpu/present").unwrap_or_default();
-    let cpus: Vec<Cpu> = present.iter().filter_map(|&n| cpu(root, n)).collect();
+    let cpus = cpus(root, &present);
     let nodes = numa(root);
     let kinds = (
         list(root, "/sys/devices/cpu_core/cpus"),
@@ -307,5 +358,76 @@ mod tests {
         assert_eq!(f.topology.cores[1].numa_node, Some(1));
         let empty = Tree::new("empty");
         assert_eq!(read(&empty.root()), TopologyFacts::default());
+    }
+
+    /// Node numbers can have gaps, and `node10` sorts before `node2` by name.
+    #[test]
+    fn test_topology_numa_ids_come_from_the_directory() {
+        let t = Tree::new("numa-gaps");
+        for id in [0, 2, 10, 5000] {
+            t.put(
+                &format!("/sys/devices/system/node/node{id}/cpulist"),
+                format!("{id}\n").as_bytes(),
+            );
+        }
+        t.put("/sys/devices/system/node/online", b"0,2,10\n");
+        t.put("/sys/devices/system/node/nodex/cpulist", b"7\n");
+        let ids: Vec<u32> = read(&t.root()).numa.iter().map(|n| n.id).collect();
+        assert_eq!(ids, [0, 2, 10]);
+    }
+
+    /// Threads of one core share its caches and are read once; the 16 cores
+    /// of `wsl2` have 32 CPUs.
+    #[test]
+    fn test_topology_reads_each_core_once() {
+        let (root, log) = fixtures::root("wsl2").recording();
+        let f = read(&root);
+        let log = log.lock().unwrap();
+        let opens = |end: &str| log.iter().filter(|p| p.ends_with(end)).count();
+        assert_eq!(f.topology.cores.len(), 16);
+        assert_eq!(opens("/topology/core_cpus_list"), 16);
+        assert_eq!(opens("/cache/index0/level"), 16);
+        assert!(log.iter().filter(|p| p.contains("/node/")).count() <= 2);
+    }
+
+    fn cache_files(t: &Tree, cpu: u32, index: u32, level: &str, shared: &str) {
+        let dir = format!("/sys/devices/system/cpu/cpu{cpu}/cache/index{index}");
+        t.put(&format!("{dir}/level"), level.as_bytes());
+        t.put(&format!("{dir}/type"), b"Unified\n");
+        t.put(&format!("{dir}/size"), b"32K\n");
+        t.put(&format!("{dir}/shared_cpu_list"), shared.as_bytes());
+    }
+
+    /// Two cores that share a level 3 cache but number it differently, as a
+    /// small core without a level 2 does: no cache is lost or listed twice.
+    #[test]
+    fn test_topology_caches_shared_at_different_indexes() {
+        let t = Tree::new("cache-index");
+        t.put("/sys/devices/system/cpu/present", b"0-1\n");
+        cache_files(&t, 0, 0, "1\n", "0\n");
+        cache_files(&t, 0, 1, "3\n", "0-1\n");
+        cache_files(&t, 1, 0, "1\n", "1\n");
+        cache_files(&t, 1, 1, "2\n", "1\n");
+        cache_files(&t, 1, 2, "3\n", "0-1\n");
+        let found: Vec<(u8, Vec<u32>)> = read(&t.root())
+            .caches
+            .into_iter()
+            .map(|c| (c.level, c.shared_by))
+            .collect();
+        assert_eq!(
+            found,
+            [(1, vec![0]), (1, vec![1]), (2, vec![1]), (3, vec![0, 1])]
+        );
+    }
+
+    /// A CPU whose cache cannot be read in full does not speak for the others.
+    #[test]
+    fn test_topology_unreadable_cache_is_read_from_a_sibling() {
+        let t = Tree::new("cache-sibling");
+        t.put("/sys/devices/system/cpu/present", b"0-1\n");
+        cache_files(&t, 0, 0, "1\n", "0-1\n");
+        cache_files(&t, 1, 0, "1\n", "0-1\n");
+        t.put("/sys/devices/system/cpu/cpu0/cache/index0/size", b"?\n");
+        assert_eq!(read(&t.root()).caches.len(), 1);
     }
 }
