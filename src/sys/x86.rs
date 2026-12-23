@@ -73,6 +73,29 @@ pub(crate) fn vendor_id() -> [u8; 12] {
     out
 }
 
+/// The last of the three leaves holding the brand string.
+const BRAND_LEAF: u32 = 0x8000_0004;
+
+/// The processor's brand string (CPUID leaves 0x80000002 to 0x80000004), the
+/// text a Linux kernel prints as `model name`; `None` when there is none.
+#[cfg_attr(not(any(target_os = "linux", target_os = "android")), allow(dead_code))]
+pub(crate) fn brand() -> Option<String> {
+    if cpuid(0x8000_0000).eax < BRAND_LEAF {
+        return None;
+    }
+    let mut out = [0u8; 48];
+    for (leaf, chunk) in (BRAND_LEAF - 2..).zip(out.as_chunks_mut::<16>().0) {
+        let r = cpuid(leaf);
+        let words = [r.eax, r.ebx, r.ecx, r.edx];
+        for (bytes, word) in chunk.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+            *bytes = word.to_le_bytes();
+        }
+    }
+    let end = out.iter().position(|&b| b == 0).unwrap_or(out.len());
+    let text = String::from_utf8_lossy(&out[..end]).trim().to_owned();
+    (!text.is_empty()).then_some(text)
+}
+
 /// The processor's family, model, and stepping: CPUID leaf 1 EAX.
 #[cfg_attr(not(feature = "device-id"), allow(dead_code))]
 pub(crate) fn signature() -> u32 {

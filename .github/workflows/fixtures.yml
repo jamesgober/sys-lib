@@ -3,13 +3,14 @@ name: Fixtures
 # Captures container fixture machines on a GitHub runner (cgroup v2, Docker) with
 # tests/fixtures/capture.sh and uploads them as an artifact. Run by hand; the
 # result is reviewed before it is committed. Nothing here runs on push.
+# Hidden files are uploaded too: `/.dockerenv` is one.
 on:
   workflow_dispatch:
     inputs:
       job:
         description: Which fixtures to capture
         type: choice
-        options: [containers, distros, cgroup1, cgroup1-swap]
+        options: [containers, distros, cgroup1, cgroup1-swap, sandboxes]
         default: containers
 
 env:
@@ -42,6 +43,7 @@ jobs:
         with:
           name: fixtures
           path: out/
+          include-hidden-files: true
           retention-days: 7
 
   distros:
@@ -56,6 +58,7 @@ jobs:
         with:
           name: distros
           path: out/distros/
+          include-hidden-files: true
           retention-days: 7
 
   cgroup1:
@@ -78,4 +81,30 @@ jobs:
         with:
           name: cgroup1
           path: out/
+          include-hidden-files: true
+          retention-days: 7
+
+  sandboxes:
+    name: Capture gVisor and Firecracker
+    if: inputs.job == 'sandboxes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the summary example, static
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl
+          cargo +stable build --release --target x86_64-unknown-linux-musl --example summary
+      - name: Capture
+        run: bash tests/fixtures/capture_sandboxes.sh out target/x86_64-unknown-linux-musl/release/examples/summary
+      - uses: actions/upload-artifact@v5
+        with:
+          name: sandboxes
+          path: out/
+          include-hidden-files: true
           retention-days: 7

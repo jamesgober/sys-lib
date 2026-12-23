@@ -59,7 +59,12 @@ pub(crate) fn parse(data: &[u8]) -> CpuInfo {
                 in_block = true;
                 info.processors = info.processors.saturating_add(1);
             }
-            b"model name" if info.model_name.is_none() && !value.is_empty() => {
+            // gVisor's kernel has no name to give and writes `unknown`.
+            b"model name"
+                if info.model_name.is_none()
+                    && !value.is_empty()
+                    && !value.eq_ignore_ascii_case(b"unknown") =>
+            {
                 info.model_name = Some(super::lossy(value, 256));
             }
             b"vendor_id" if info.vendor_id.is_none() && !value.is_empty() => {
@@ -154,6 +159,14 @@ Hardware\t: BCM2835\nSerial\t\t: 0000000000000000\n";
         assert_eq!(i.cores, None);
         assert_eq!(i.is_64bit, Some(true));
         assert_eq!(i.model_name, None);
+    }
+
+    /// A placeholder is not a name (gVisor writes `unknown`).
+    #[test]
+    fn test_cpuinfo_unknown_model_name_is_none() {
+        let i = parse(b"processor\t: 0\nvendor_id\t: AuthenticAMD\nmodel name\t: unknown\n");
+        assert_eq!(i.model_name, None);
+        assert_eq!(i.vendor_id.as_deref(), Some("AuthenticAMD"));
     }
 
     #[test]

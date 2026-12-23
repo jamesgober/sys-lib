@@ -506,6 +506,29 @@ mod tests {
         }
     }
 
+    /// E-98: gVisor names no CPU (`model name : unknown`), and its `/sys` has
+    /// the topology but no cache or frequency files; Docker's 1.5-CPU limit is
+    /// in its own cgroup v1 tree. Firecracker boots an ordinary kernel.
+    #[test]
+    fn test_linux_cpu_gvisor_and_firecracker() {
+        let root = fixtures::root("gvisor");
+        let f = read(&root);
+        assert_eq!(
+            (f.logical, f.physical, f.packages),
+            (Some(2), Some(2), Some(1))
+        );
+        assert_eq!((f.raw_name, f.vendor), (None, Vendor::Amd));
+        assert_eq!(
+            quota(&root, &fixtures::cgroups("gvisor")),
+            Some((150_000, 100_000, false))
+        );
+        let root = fixtures::root("vm-firecracker");
+        let f = read(&root);
+        assert_eq!((f.logical, f.packages), (Some(2), Some(1)));
+        assert_eq!(f.raw_name.as_deref(), Some("AMD EPYC"));
+        assert_eq!(quota(&root, &fixtures::cgroups("vm-firecracker")), None);
+    }
+
     /// E-100: no cpufreq directory: the frequencies are `None`.
     #[test]
     fn test_linux_cpu_packages_and_frequency_from_fixtures() {
@@ -530,11 +553,6 @@ mod tests {
         assert_eq!(online(&root), Some(2));
     }
 
-    /// E-17: SMT turned off at run time (`smt/control` set to `off`) takes
-    /// the sibling threads offline but leaves them present, and the kernel
-    /// drops their topology files. `logical` still counts the present threads
-    /// (E-15), `online` the running ones, and the cores come from
-    /// `/proc/cpuinfo`, which lists only online CPUs.
     /// The cores-only path gives the cores the full count gives, on every
     /// fixture.
     #[test]
@@ -550,6 +568,11 @@ mod tests {
         }
     }
 
+    /// E-17: SMT turned off at run time (`smt/control` set to `off`) takes
+    /// the sibling threads offline but leaves them present, and the kernel
+    /// drops their topology files. `logical` still counts the present threads
+    /// (E-15), `online` the running ones, and the cores come from
+    /// `/proc/cpuinfo`, which lists only online CPUs.
     #[test]
     fn test_linux_cpu_smt_off_at_run_time() {
         let t = crate::linux::hostile::Tree::new("cpu-smt-off");

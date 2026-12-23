@@ -1636,7 +1636,7 @@ pub struct Activity {
 }
 ```
 
-Whether the machine is thrashing: steady swap-out with major faults means memory is too small for the work, which no memory total can show. Linux: `/proc/vmstat` (`pswpin`, `pswpout`, `pgmajfault`, in pages). macOS: `vm_statistics64` (`swapins`, `swapouts`, `pageins`). Windows: `Unsupported` (the `SYSTEM_PERFORMANCE_INFORMATION` layout cannot be checked against the headers, D-049). Cost: 2 to 5 µs per sample [est.].
+Whether the machine is thrashing: steady swap-out with major faults means memory is too small for the work, which no memory total can show. Linux: `/proc/vmstat` (`pswpin`, `pswpout`, `pgmajfault`, in pages). macOS: `vm_statistics64` (`swapins`, `swapouts`, `pageins`). Windows: `NtQuerySystemInformation(SystemPerformanceInformation)`, the counters behind Pages Input/sec, Pages Output/sec, and Page Reads/sec; Windows counts reads from paging files and mapped files together, so loading a program counts as swap in (D-130). Cost: 2 to 5 µs per sample [est.].
 
 ### Huge pages
 
@@ -1688,7 +1688,7 @@ pub struct MemoryModule {
 #[non_exhaustive] pub enum MemoryForm { Dimm, SoDimm, Soldered, Other, Unknown }
 ```
 
-The installed memory sticks, from the SMBIOS type 17 records (the same bounded, fuzzed SMBIOS parser device identity uses). Windows reads them unprivileged (`GetSystemFirmwareTable('RSMB')`). Linux keeps the raw table root-only (`/sys/firmware/dmi/tables/DMI`, mode 0400): `PermissionDenied` with a hint unless the process runs as root. macOS: `Unsupported` (Apple silicon has unified memory, one package; no documented source was confirmed for Intel Macs, D-059). Empty slots are left out. Serial numbers are never read into the result.
+The installed memory sticks, from the SMBIOS type 17 records (the same bounded, fuzzed SMBIOS parser device identity uses). Windows reads them unprivileged (`GetSystemFirmwareTable('RSMB')`). Linux keeps the raw table root-only (`/sys/firmware/dmi/tables/DMI`, mode 0400): `PermissionDenied` with a hint unless the process runs as root. Intel Macs publish the same table in the IORegistry (`AppleSMBIOS`, D-135); Apple silicon has none (unified memory, one package): `Unsupported`. FreeBSD keeps it root-only and sys-lib does not read it: `Unsupported`. Empty slots are left out. Serial numbers are never read into the result.
 
 ---
 
@@ -2204,7 +2204,7 @@ pub struct Board { pub vendor: Option<&'static str>, pub name: Option<&'static s
 |---|---|---|
 | Linux | `/sys/class/dmi/id/{bios_vendor,bios_version,bios_date}` (mode 0444); UEFI when `/sys/firmware/efi` exists | `board_vendor`, `board_name`, `board_version` (0444) |
 | Windows | SMBIOS type 0 from `GetSystemFirmwareTable('RSMB')`; `GetFirmwareType` | SMBIOS type 2 |
-| macOS | vendor "Apple Inc."; Apple silicon: version from `system-firmware-version` in the IORegistry, kind `Unknown` (iBoot is not UEFI); Intel: kind `Uefi`, version `None` (D-059) | `board-id` of `IOPlatformExpertDevice` (Intel); Apple silicon: the model identifier |
+| macOS | vendor "Apple Inc."; Apple silicon: version from `system-firmware-version` in the IORegistry, kind `Unknown` (iBoot is not UEFI); Intel: kind `Uefi`, version and date from SMBIOS type 0 (D-135) | `board-id` of `IOPlatformExpertDevice` (Intel); Apple silicon: the model identifier |
 
 Placeholder strings ("To be filled by O.E.M.", "Default string") are `None`. Serial numbers are never part of these answers (they are identifiers; see `device`). Inside a VM these describe the virtual firmware, which is correct for the process.
 
@@ -2259,6 +2259,7 @@ pub mod virt {
     pub fn is_kubernetes() -> bool;
     pub fn hypervisor() -> Option<Hypervisor>;
     pub fn container() -> Option<Container>;
+    pub fn cloud() -> Option<Cloud>;                  // firmware strings only
 }
 
 #[derive(Clone, Debug)]
@@ -2324,6 +2325,7 @@ for e in &v.evidence { println!("  {} ({:?})", e.check, e.strength); }
 pub mod power {
     pub fn has_battery() -> bool;                     // static
     pub fn battery() -> Result<Option<Battery>>;      // None: no system battery
+    pub fn batteries() -> Result<Vec<Battery>>;       // each one separately
     pub fn on_ac() -> Result<Option<bool>>;           // None: unknown
 }
 
@@ -2382,6 +2384,7 @@ pub struct Temperature {
     pub celsius: f32,
     pub high: Option<f32>, pub critical: Option<f32>,
 }
+#[non_exhaustive] pub enum SensorKind { Cpu, Gpu, Storage, Battery, Ambient, Other }
 ```
 
 | OS | Source |
@@ -2409,7 +2412,9 @@ pub struct Gpu {
     pub vendor_id: Option<u16>, pub device_id: Option<u16>,
     pub memory: Option<Bytes>, pub driver: Option<String>,
 }
+#[non_exhaustive] pub enum GpuKind { Integrated, Discrete, Virtual, Unknown }
 #[non_exhaustive] pub enum GpuVendor { Nvidia, Amd, Intel, Apple, Qualcomm, Arm, Microsoft, Vmware, Other }
+impl GpuVendor { pub const fn from_pci(id: u16) -> GpuVendor; }                  // a PCI vendor id
 ```
 
 | OS | Source |
@@ -2584,7 +2589,8 @@ pub struct Posture {
     pub cpu_vulnerabilities: Vec<Vulnerability>,  // name and status, e.g. "spectre_v2: Mitigated"
     pub elevated: Option<bool>,                   // process::is_elevated()
 }
-#[non_exhaustive] pub struct Tpm { pub version: TpmVersion }                 // V1_2, V2_0
+#[non_exhaustive] pub struct Tpm { pub version: TpmVersion }
+#[non_exhaustive] pub enum TpmVersion { V1_2, V2_0 }
 #[non_exhaustive] pub enum Encryption { Enabled { kind: &'static str }, Disabled }   // "LUKS", "BitLocker", "FileVault"
 #[non_exhaustive] pub struct Mac { pub kind: &'static str, pub enforcing: bool }    // "SELinux", "AppArmor"
 #[non_exhaustive] pub enum Lockdown { Off, Integrity, Confidentiality }

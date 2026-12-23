@@ -1,0 +1,7 @@
+fixture: gvisor
+captured: 2026-12-23T03:52:35Z
+capture.sh: version 4
+kernel: 4.19.0-gvisor
+machine: x86_64
+as root: yes
+files: 53

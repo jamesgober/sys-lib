@@ -14,6 +14,8 @@ The reference platform. Everything in the API works unprivileged except:
 | `device::Basis::Hardware`, the serial and UUID anchors | root (`product_uuid`, `board_serial`, and `product_serial` are mode 0400) |
 
 - **Containers.** Memory and CPU answers are the container's: cgroup v1 and v2, hybrid hosts, nested limits, and LXCFS. `disk::list()` shows the container's mounts. The host's disks and distribution are neither visible nor guessed.
+- **gVisor.** Its kernel is a program, with its own `/proc` and `/sys`: the kernel version is gVisor's, limits come from its own cgroup v1 tree, there are no disk counters, cache sizes, or frequencies, and it names no CPU, so on x86 the name comes from CPUID. `virt::container()` is the runtime that started it (Docker), and a hypervisor under the host shows through CPUID.
+- **Firecracker.** An ordinary Linux guest on KVM with no DMI: `host::model()` is `None` and the form factor is `Unknown`.
 - **Memory.** zram devices count as swap; zswap does not appear in the swap figures. The ZFS ARC counts as used memory, because the kernel leaves it out of `MemAvailable`, and sys-lib does not correct for it.
 - **Batteries.** A class directory the security policy refuses (SELinux on Android) is `PermissionDenied`; a missing one means no battery.
 - **`host::sessions()`** reads the utmp file. A system that no longer keeps one lists nobody.

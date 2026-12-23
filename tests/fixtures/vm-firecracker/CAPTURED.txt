@@ -1,0 +1,7 @@
+fixture: vm-firecracker
+captured: 2026-12-23T03:52:40Z
+capture.sh: version 4
+kernel: 6.18.65+
+machine: x86_64
+as root: yes
+files: 138
