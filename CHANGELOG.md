@@ -11,6 +11,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Linux on Amazon EC2: `sensors::temperatures()` no longer lists the NVMe
+  drives EC2 provides. They have no sensor: instance storage was reported at
+  -0.15 °C, and could hold every call for half a second or more.
+
 ---
 
 ## [0.9.3] - 2026-12-22

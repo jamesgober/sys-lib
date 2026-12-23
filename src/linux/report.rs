@@ -514,6 +514,16 @@ fn millidegrees(text: Option<String>) -> Option<f32> {
     sensors::plausible(c).then_some(c)
 }
 
+/// An NVMe drive that EC2 provides: an EBS volume or instance storage. Neither
+/// has a sensor. They report 0 K or 273 K, and instance storage answers only
+/// the first few reads at once: each one after that takes half a second.
+fn is_ec2_drive(root: &Root, dev: &str) -> bool {
+    // `device` is the drive, or on older kernels its PCI device.
+    root.text(&format!("{dev}/device/model"))
+        .is_some_and(|m| m.starts_with("Amazon "))
+        || root.text(&format!("{dev}/device/vendor")).as_deref() == Some("0x1d0f")
+}
+
 /// The sensors of one hwmon device, from the directory that holds its files.
 fn hwmon(root: &Root, dir: &str, name: &str, out: &mut Vec<Temperature>) {
     let kind = sensor_kind(name);
@@ -608,6 +618,9 @@ pub(crate) fn temperatures(root: &Root) -> Result<Vec<Temperature>> {
                 None => continue,
             },
         };
+        if name == "nvme" && is_ec2_drive(root, &format!("{base}/{dev}")) {
+            continue;
+        }
         hwmon(root, &dir, &name, &mut out);
     }
     if out.is_empty() {
@@ -1023,6 +1036,38 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].kind, SensorKind::Ambient);
         assert_eq!(list[0].critical, Some(105.0));
+    }
+
+    /// EC2's drives as a GitHub runner showed them (kernel 7.0): 0 K for EBS,
+    /// 273 K for instance storage, and no sensor behind either.
+    #[test]
+    fn test_report_temperatures_skip_ec2_drives() {
+        let t = Tree::new("report-temps-ec2");
+        for (dev, file, value, input) in [
+            (
+                "hwmon0",
+                "model",
+                "Amazon Elastic Block Store              ",
+                "-273150",
+            ),
+            (
+                "hwmon1",
+                "model",
+                "Amazon EC2 NVMe Instance Storage        ",
+                "-150",
+            ),
+            ("hwmon2", "vendor", "0x1d0f", "-150"),
+            ("hwmon3", "model", "Samsung SSD 990 PRO 2TB", "38850"),
+        ] {
+            let dir = format!("/sys/class/hwmon/{dev}");
+            t.file(&format!("{dir}/name"), "nvme\n");
+            t.file(&format!("{dir}/device/{file}"), &format!("{value}\n"));
+            t.file(&format!("{dir}/temp1_input"), &format!("{input}\n"));
+            t.file(&format!("{dir}/temp1_label"), "Composite\n");
+        }
+        let list = temperatures(&t.root()).unwrap();
+        assert_eq!(list.len(), 1, "{list:?}");
+        assert!((list[0].celsius - 38.85).abs() < 0.001);
     }
 
     #[test]

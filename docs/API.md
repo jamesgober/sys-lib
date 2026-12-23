@@ -2394,7 +2394,7 @@ pub struct Temperature {
 | Windows | No CPU entry: the only documented source (`MSAcpi_ThermalZoneTemperature`) needs WMI and Administrator and reports ACPI zones, not the CPU. Drives through `IOCTL_STORAGE_QUERY_PROPERTY` `StorageDeviceTemperatureProperty` on each `\\.\PhysicalDriveN` opened with no access rights (unprivileged), labelled with the product id and drive number; the warning and critical thresholds when the drive gives them (D-071) |
 | FreeBSD | `dev.cpu.N.temperature` (with `coretemp` or `amdtemp` loaded) and the ACPI thermal zones `hw.acpi.thermal.tzN.temperature` |
 
-Inside Docker and WSL, hwmon is usually absent: an empty list, not an error.
+Inside Docker and WSL, hwmon is usually absent: an empty list, not an error. The NVMe drives of Amazon EC2 (EBS and instance storage) are left out: they have no sensor, report 0 K or 273 K, and can hold each read for half a second.
 
 ## `gpu`: graphics adapters
 

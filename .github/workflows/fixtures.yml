@@ -121,6 +121,8 @@ jobs:
       matrix:
         n: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
       - name: Time each file three times
         shell: bash
         run: |
@@ -135,3 +137,12 @@ jobs:
               done
             done
           done
+      - name: What sys-lib reports, and how long it takes
+        shell: bash
+        run: |
+          cargo build -q --release --example reports
+          for round in 1 2 3; do
+            a=$EPOCHREALTIME; target/release/examples/reports > out.txt; b=$EPOCHREALTIME
+            echo "$round: $(( ${b/./} - ${a/./} )) us for every report"
+          done
+          sed -n '/^== temperatures/,/^== graphics/p' out.txt
