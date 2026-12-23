@@ -13,7 +13,30 @@
 
 ---
 
-## [0.9.3] - 2026-12-22
+## [0.9.4] - 2026-12-23
+
+Fourth beta. No public API changes.
+
+### Changed
+
+- Linux: the first `cpu::topology()`, `cpu::caches()`, or `cpu::numa_nodes()`
+  opens about a thousand fewer files. The NUMA nodes come from the directory
+  instead of from trying every number, and the threads of a core are read once.
+  On the CI runners (4 CPUs) that call went from 1.4 to 2.4 ms to about 0.5 ms.
+
+### Fixed
+
+- Linux on Amazon EC2: `sensors::temperatures()` no longer lists the NVMe
+  drives EC2 provides. They have no sensor: instance storage was reported at
+  -0.15 °C, and could hold every call for half a second or more.
+- `docs/API.md` gave estimated costs for most functions, some of them far off
+  (`disk::space()` on Windows, the first `cpu::topology()` on Linux). They are
+  now measured, and `docs/PERFORMANCE.md` lists every reading per runner. The
+  `costs` program in `bench/` prints that table.
+
+---
+
+## [0.9.3] - 2026-12-23
 
 Third beta. No public API changes.
 
@@ -608,7 +631,8 @@ The scaffold and the plan. No functional code yet.
   `dev/ROADMAP.md`.
 - `tests/fixtures/` and `fuzz/` skeletons.
 
-[Unreleased]: https://github.com/jamesgober/sys-lib/compare/v0.9.3...HEAD
+[Unreleased]: https://github.com/jamesgober/sys-lib/compare/v0.9.4...HEAD
+[0.9.4]: https://github.com/jamesgober/sys-lib/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/jamesgober/sys-lib/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/jamesgober/sys-lib/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/jamesgober/sys-lib/compare/v0.9.0...v0.9.1

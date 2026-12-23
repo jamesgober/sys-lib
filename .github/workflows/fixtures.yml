@@ -10,7 +10,7 @@ on:
       job:
         description: Which fixtures to capture
         type: choice
-        options: [containers, distros, cgroup1, cgroup1-swap, sandboxes]
+        options: [containers, distros, cgroup1, cgroup1-swap, sandboxes, sensors]
         default: containers
 
 env:
@@ -108,3 +108,41 @@ jobs:
           path: out/
           include-hidden-files: true
           retention-days: 7
+
+  # Captures nothing: which sensor file is slow to answer. Runner hardware
+  # varies, so several look at once.
+  sensors:
+    name: Sensor files, one by one (${{ matrix.n }})
+    if: inputs.job == 'sensors'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Time each file three times
+        shell: bash
+        run: |
+          uname -r; grep -m1 'model name' /proc/cpuinfo
+          cat /sys/class/dmi/id/sys_vendor /sys/class/nvme/nvme*/model || true
+          for round in 1 2 3; do
+            for d in /sys/class/hwmon/hwmon* /sys/class/thermal/thermal_zone*; do
+              for f in "$d"/name "$d"/type "$d"/temp*; do
+                [ -r "$f" ] && [ -f "$f" ] || continue
+                v=; a=$EPOCHREALTIME; IFS= read -r v < "$f" || v="(failed) $v"; b=$EPOCHREALTIME
+                echo "$round: $(( ${b/./} - ${a/./} )) us ${d##*/}/${f##*/} = $v"
+              done
+            done
+          done
+      - name: What sys-lib reports, and how long it takes
+        shell: bash
+        run: |
+          cargo build -q --release --example reports
+          for round in 1 2 3; do
+            a=$EPOCHREALTIME; target/release/examples/reports > out.txt; b=$EPOCHREALTIME
+            echo "$round: $(( ${b/./} - ${a/./} )) us for every report"
+          done
+          sed -n '/^== temperatures/,/^== graphics/p' out.txt

@@ -39,6 +39,10 @@ name = "cold"
 required-features = ["device-id"]
 
 [[bin]]
+name = "costs"
+required-features = ["device-id"]
+
+[[bin]]
 name = "soak"
 required-features = ["device-id"]
 
