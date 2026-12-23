@@ -419,6 +419,21 @@ mod tests {
         assert_eq!(without.swap, None);
     }
 
+    /// E-98: gVisor's `/proc/meminfo` and its cgroup v1 tree both show the
+    /// container's limit; a Firecracker VM with no cgroups mounted has the
+    /// guest's memory, as `free` says.
+    #[test]
+    fn test_linux_mem_gvisor_and_firecracker() {
+        let m = snapshot("gvisor");
+        assert_eq!(m.total, Bytes::from_mib(256));
+        assert!(m.used <= m.total);
+        // gVisor writes "no soft limit" as 2^63 - 1, not rounded to a page.
+        assert_eq!(m.limit.and_then(|l| l.soft), None);
+        let m = snapshot("vm-firecracker");
+        assert_eq!((m.source, m.limit), (MemorySource::Host, None));
+        assert_eq!(m.total, Bytes::new(504_610_816));
+    }
+
     /// E-42: WSL 2 memory is the utility VM's, reported as is.
     #[test]
     fn test_linux_mem_without_a_limit_is_the_host() {

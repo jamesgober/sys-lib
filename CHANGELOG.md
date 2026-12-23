@@ -13,6 +13,30 @@
 
 ---
 
+## [0.9.3] - 2026-12-22
+
+Third beta. No public API changes.
+
+### Fixed
+
+- Linux: a `/proc/cpuinfo` whose `model name` is `unknown` (gVisor) no longer
+  gives that as the CPU's name. On x86, `cpu::name()` and `cpu::raw_name()`
+  read the processor's brand string (CPUID) when `/proc/cpuinfo` has no name.
+- `docs/API.md` and `docs/SOURCES.md` still called Windows `mem::activity()`,
+  Intel Mac `mem::modules()`, and the Intel Mac firmware version unsupported;
+  `docs/API.md` left out `GpuVendor::from_pci`.
+- `docs/PERFORMANCE.md` is measured on the released 0.9.2 code, and the claim
+  about cached CPU readings is corrected to 0.5 to 1.2 ns.
+
+### Added
+
+- Fixtures captured inside a gVisor container and a Firecracker microVM, with
+  tests: every edge case now has one.
+- The `/.dockerenv` marker in the Docker fixtures, lost when they were
+  captured.
+
+---
+
 ## [0.9.2] - 2026-12-21
 
 Second beta. No public API changes: readings that were missing now answer, a
@@ -584,7 +608,8 @@ The scaffold and the plan. No functional code yet.
   `dev/ROADMAP.md`.
 - `tests/fixtures/` and `fuzz/` skeletons.
 
-[Unreleased]: https://github.com/jamesgober/sys-lib/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/jamesgober/sys-lib/compare/v0.9.3...HEAD
+[0.9.3]: https://github.com/jamesgober/sys-lib/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/jamesgober/sys-lib/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/jamesgober/sys-lib/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/jamesgober/sys-lib/compare/v0.8.0...v0.9.0

@@ -31,7 +31,7 @@ The exit conditions from `dev/ROADMAP.md`, with where each one stands.
 | Item | Status | Evidence |
 |---|---|---|
 | Every item in `docs/API.md` on Linux, macOS, Windows, and FreeBSD, or a documented `Unsupported` | to audit | `docs/PLATFORM-NOTES.md` lists every `Unsupported`; the audit walks `docs/API.md` against it |
-| Every FR and NFR has a named, passing test; every edge case E-1 to E-100; every threat T1 to T16 | every FR, NFR, and threat; 99 of 100 edge cases (E-98 open) | `tests/requirements.rs`, the tests named below |
+| Every FR and NFR has a named, passing test; every edge case E-1 to E-100; every threat T1 to T16 | every FR, NFR, and threat; all 100 edge cases (four short of a full test, listed below) | `tests/requirements.rs`, the tests named below |
 | Every parser fuzzed 24 hours with no open finding; counting-allocator and 8-hour soak tests pass | done in 0.8.0 | `docs/SECURITY.md`, Long runs: 24 hours per target, no crash; soak with no growth on Linux, macOS, and Windows |
 | Benchmarks published; zero third-party runtime dependencies by default; `cargo deny` and `cargo audit` clean | done | `docs/PERFORMANCE.md`; CI job `Security (audit + deny)` |
 | `unsafe` only in `src/sys/`, every block documented, layout assertions on every target, Miri clean on the parsers; no subprocess | done | `#![deny(unsafe_code)]` at the root; CI jobs `Miri (parsers and units)`, `No subprocess at run time`, the layout oracles in every `Check (target)` job |
@@ -56,7 +56,6 @@ Nothing here blocks the beta. Each item is either fixed before 1.0 or recorded h
 
 **Edge cases short of a full test.**
 
-- E-98 (gVisor and Firecracker) has no test: it needs fixtures captured with `tests/fixtures/capture.sh` under gVisor's `runsc` and inside a Firecracker VM, and no CI runner offers either (Firecracker needs KVM).
 - E-38 is tested for the dialog mode and the drive kinds; a drive with no media and a locked BitLocker volume need hardware CI does not have.
 - E-45 and E-73 are tested for the anchor readings and the report; the last step, `device::id` returning `NoIdentifierSource`, reads the real machine.
 - E-97: `PermissionDenied` names the reading and the sandbox, not the call that was refused. A `call` field would change the public error, so it waits for 2.0.
@@ -218,7 +217,7 @@ Test names are unique; the file is given for tests outside `tests/requirements.r
 | E-95 | host name not valid UTF-8 or longer than 255 bytes | `test_linux_host_name_lossy_and_bounded` (src/linux/host.rs) |
 | E-96 | `/proc` mounted with `hidepid=2` | `test_virt_hidepid_leaves_the_other_checks` (src/linux/virt.rs) |
 | E-97 | seccomp or a sandbox blocking a call (`statvfs` returns `EPERM`, `sysctl` denied in ... | `test_error_refused_call_is_permission_denied_naming_the_sandbox` (src/error.rs) |
-| E-98 | gVisor and Firecracker | **none yet**: needs fixtures captured under gVisor and in a Firecracker VM (see Open before 1.0) |
+| E-98 | gVisor and Firecracker | `test_linux_cpu_gvisor_and_firecracker` (src/linux/cpu.rs), `test_linux_mem_gvisor_and_firecracker` (src/linux/mem.rs), `test_virt_gvisor_and_firecracker` (src/linux/virt.rs) |
 | E-99 | the wall clock stepping backwards | `test_host_boot_time_stable_and_uptime_monotonic` (src/host.rs)<br>`test_linux_stat_boot_time_is_btime_whatever_the_clock` (src/linux/stat.rs) |
 | E-100 | no cpufreq directory (many VMs, some ARM boards) | `test_linux_cpu_packages_and_frequency_from_fixtures` (src/linux/cpu.rs) |
 

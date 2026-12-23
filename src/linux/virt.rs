@@ -282,6 +282,19 @@ mod tests {
         assert!(v.container.is_some() && v.hypervisor.is_some());
     }
 
+    /// E-98: under gVisor the runtime is still named by Docker's marker, and
+    /// the hypervisor leaf is the host's. A Firecracker VM answers the KVM
+    /// leaf and is no container, though it was built from a container image.
+    #[test]
+    fn test_virt_gvisor_and_firecracker() {
+        let v = run("gvisor", Some(*b"Microsoft Hv"));
+        assert_eq!(v.container, Some(Container::Docker));
+        assert_eq!(v.hypervisor, Some(Hypervisor::HyperV));
+        let v = run("vm-firecracker", Some(*b"KVMKVMKVM\0\0\0"));
+        assert_eq!((v.container, v.hypervisor), (None, Some(Hypervisor::Kvm)));
+        assert!(v.wsl.is_none() && !v.kubernetes);
+    }
+
     #[test]
     fn test_attack_t14_environment_is_weak_evidence() {
         // E-87: the variable alone says Kubernetes, weakly.

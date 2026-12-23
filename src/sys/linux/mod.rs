@@ -127,8 +127,14 @@ pub(crate) fn cpu_cores() -> Option<usize> {
 
 pub(crate) fn cpu_identity() -> CpuIdentity {
     let i = tree::cpu::identity(&ROOT);
+    // The kernel prints CPUID's brand string; where its file has no name
+    // (gVisor) or cannot be read, CPUID still has it.
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    let raw_name = i.raw_name.or_else(crate::sys::x86::brand);
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    let raw_name = i.raw_name;
     CpuIdentity {
-        raw_name: i.raw_name,
+        raw_name,
         name: i.arm_name,
         vendor: i.vendor,
     }
@@ -402,6 +408,16 @@ mod tests {
         assert!(Root::at(&dir).text("/etc/os-release").is_none());
         assert!(start.elapsed() < std::time::Duration::from_secs(10));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// CPUID's brand string is the kernel's `model name`, wherever the kernel
+    /// has one.
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[test]
+    fn test_sys_linux_cpuid_brand_is_the_kernels_model_name() {
+        if let Some(name) = tree::cpu::identity(&ROOT).raw_name {
+            assert_eq!(crate::sys::x86::brand(), Some(name));
+        }
     }
 
     #[test]

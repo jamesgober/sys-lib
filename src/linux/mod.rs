@@ -501,13 +501,15 @@ pub(crate) mod fixtures {
         super::cgroup::Cgroups::resolve(&root(name))
     }
 
-    pub(crate) const ALL: [&str; 6] = [
+    pub(crate) const ALL: [&str; 8] = [
         "wsl2",
         "wsl2-systemd-scope-limited",
         "docker-cgroup2-limited",
         "docker-cgroup1-limited",
         "docker-cgroup1-swap-limited",
         "minimal-scratch",
+        "gvisor",
+        "vm-firecracker",
     ];
 
     /// The output of a tool recorded in a fixture's `TOOLS.txt`.

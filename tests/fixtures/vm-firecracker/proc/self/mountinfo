@@ -1,0 +1,5 @@
+22 1 254:0 / / rw,relatime - ext4 /dev/root rw
+23 22 0:6 / /dev rw,relatime - devtmpfs devtmpfs rw,size=244564k,nr_inodes=61141,mode=755
+24 22 0:21 / /proc rw,relatime - proc proc rw
+25 22 0:22 / /sys rw,relatime - sysfs sys rw
+26 22 0:23 / /run rw,relatime - tmpfs run rw
