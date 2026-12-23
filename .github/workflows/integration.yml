@@ -25,6 +25,7 @@ jobs:
           - { name: "Linux server Arm64", os: ubuntu-24.04-arm }
           - { name: "Windows Server", os: windows-latest }
           - { name: "macOS Apple silicon", os: macos-latest }
+          - { name: "macOS 15 Apple silicon", os: macos-15 }
           - { name: "macOS Intel", os: macos-15-intel }
     steps:
       - uses: actions/checkout@v5
