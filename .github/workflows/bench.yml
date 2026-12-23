@@ -75,6 +75,12 @@ jobs:
           { echo; echo '```'; target/release/cold 200; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           CARGO_TARGET_DIR: target
+      - name: Costs (every reading)
+        run: |
+          cargo build -q --release --bin costs
+          { echo; target/release/costs 20; } | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          CARGO_TARGET_DIR: target
       - name: Warm (criterion)
         env:
           CARGO_TARGET_DIR: target
@@ -128,7 +134,7 @@ jobs:
         env:
           CARGO_TARGET_DIR: target
         run: |
-          cargo build -q --release --bin cold
+          cargo build -q --release --bin cold --bin costs
           cargo bench -q --bench readings --no-run --message-format=json 2>/dev/null \
             | jq -r 'select(.executable != null and .target.name == "readings") | .executable' > readings-path
       - name: Run under --memory=1g --cpus=2
@@ -140,6 +146,8 @@ jobs:
             echo; echo '```'
             docker run --rm --memory=1g --cpus=2 -v "$PWD/bench/target/release/cold:/cold:ro" ubuntu:24.04 /cold 200
             echo '```'; echo
+            docker run --rm --memory=1g --cpus=2 -v "$PWD/bench/target/release/costs:/costs:ro" ubuntu:24.04 /costs 20
+            echo
           } | tee -a "$GITHUB_STEP_SUMMARY"
           mkdir -p "$RUNNER_TEMP/out"
           docker run --rm --memory=1g --cpus=2 -e CRITERION_HOME=/out -v "$r:/readings:ro" -v "$RUNNER_TEMP/out:/out" \
