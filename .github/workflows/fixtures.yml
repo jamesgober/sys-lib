@@ -3,6 +3,7 @@ name: Fixtures
 # Captures container fixture machines on a GitHub runner (cgroup v2, Docker) with
 # tests/fixtures/capture.sh and uploads them as an artifact. Run by hand; the
 # result is reviewed before it is committed. Nothing here runs on push.
+# Hidden files are uploaded too: `/.dockerenv` is one.
 on:
   workflow_dispatch:
     inputs:
@@ -42,6 +43,7 @@ jobs:
         with:
           name: fixtures
           path: out/
+          include-hidden-files: true
           retention-days: 7
 
   distros:
@@ -56,6 +58,7 @@ jobs:
         with:
           name: distros
           path: out/distros/
+          include-hidden-files: true
           retention-days: 7
 
   cgroup1:
@@ -78,6 +81,7 @@ jobs:
         with:
           name: cgroup1
           path: out/
+          include-hidden-files: true
           retention-days: 7
 
   sandboxes:
