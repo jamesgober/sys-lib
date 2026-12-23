@@ -100,6 +100,7 @@ Exit: both integrations run on every listed environment; two weeks without an AP
 - [x] 0.9.x (beta): API frozen; only fixes. Documentation complete; `docs/STABILITY-1.0.md` drafted with the requirement-to-test map. 0.9.1: `cargo semver-checks` in CI against the last release; `tests/requirements.rs`, one test per requirement; every edge case test names its id; `docs/API.md` checked against the public items rustdoc lists (D-125). The exit's two weeks without an API change run from 0.9.1.
 - [x] 0.9.2 (beta 2): the pre-1.0 pass, no API change. Windows paging (D-130) and the IPv6 primary interface (D-131); Intel Mac memory modules and firmware (D-135); faster macOS device id, memory, and counts (D-136 to D-138) and Linux reads (D-129); the cgroup v1 swap fixture (D-127); NFR-13 made a measured, enforced budget (D-128). What stays open, and the hardware each gap needs, is in `docs/STABILITY-1.0.md`.
 - [x] 0.9.3 (beta 3): no API change. E-98 tested in gVisor and Firecracker, with the CPU name fixed there (D-139); the documents 0.9.2 left behind corrected.
+- [x] 0.9.4 (beta 4): no API change. Every cost in `docs/API.md` measured on the six runners; the first Linux topology call down from 1.4 to 2.4 ms to about 0.5 ms (D-141); EC2's NVMe drives left out of the temperatures (D-140).
 - [ ] Release candidates `1.0.0-rc.N` as needed, once two weeks pass without an API change.
 
 ## v1.0.0 - Stable
