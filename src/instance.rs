@@ -56,7 +56,8 @@ impl Instance {
     /// call from many threads at once; exactly one instance is created (E-62).
     ///
     /// Cost: the first call creates a ULID and reads the host and user names
-    /// (5 to 20 µs [est.]); later calls about 1 ns.
+    /// (50 to 110 µs on Linux, up to 4 ms on macOS); later calls a few
+    /// nanoseconds.
     pub fn start() -> &'static Instance {
         INSTANCE.get_or_init(|| Instance {
             id: InstanceId(*Ulid::new().as_bytes()),

@@ -137,7 +137,7 @@ fn invariant_tsc() -> Option<bool> {
 /// The benchmark environment, read now. Never fails: each value the OS does
 /// not answer is `None`. Where the OS keeps no load average (Windows), the CPU
 /// is sampled for 100 ms to tell whether it is busy, so the call takes that
-/// long; elsewhere it costs 0.1 to 1 ms [est.].
+/// long; elsewhere it costs 30 to 500 µs, and up to 2 ms the first time.
 #[must_use]
 pub fn environment() -> Environment {
     let facts = crate::sys::bench_facts();

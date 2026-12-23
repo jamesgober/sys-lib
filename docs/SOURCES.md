@@ -298,7 +298,7 @@ Environment variables are weak evidence: any parent can set them.
 
 | Reading | Linux | macOS | Windows |
 |---|---|---|---|
-| `sensors::temperatures()` | `/sys/class/hwmon/hwmon*/{name,temp*_input,temp*_label,temp*_max,temp*_crit}`; `/sys/class/thermal/thermal_zone*/{type,temp}` | `Unsupported` (no documented API) | NVMe drives: `IOCTL_STORAGE_QUERY_PROPERTY` `StorageDeviceTemperatureProperty`; CPU `Unsupported` (no unprivileged documented API) |
+| `sensors::temperatures()` | `/sys/class/hwmon/hwmon*/{name,temp*_input,temp*_label,temp*_max,temp*_crit}`, and an NVMe drive's `device/{model,vendor}` to leave out EC2's (D-140); `/sys/class/thermal/thermal_zone*/{type,temp}` | `Unsupported` (no documented API) | NVMe drives: `IOCTL_STORAGE_QUERY_PROPERTY` `StorageDeviceTemperatureProperty`; CPU `Unsupported` (no unprivileged documented API) |
 | `gpu::list()` | `/sys/class/drm/card*/device/{vendor,device,uevent,mem_info_vram_total}`; names from `pci.ids` when installed | IOKit `IOPCIDevice` with a display `class-code` (`model`, `vendor-id`, `device-id`, `VRAM,totalMB`); without one, the `IOAccelerator` services (`AGXAccelerator*`: `model`, `CFBundleIdentifier`) | `EnumDisplayDevicesW` (user32, loaded at run time); the adapter's `DeviceKey`: `HardwareInformation.qwMemorySize`, else `HardwareInformation.MemorySize`, `DriverVersion`, `Video\Service`, `MatchingDeviceId` |
 
 ## Readiness, benchmark environment, security posture

@@ -80,6 +80,113 @@ Each cell is sys-lib / the competitor (how many times faster sys-lib is; below 1
 | macOS Apple silicon | 304 KiB | 337 KiB | 335 KiB | 4.9 s |
 | macOS Intel | 318 KiB | 408 KiB | 320 KiB | 9.2 s |
 
+## Every reading
+
+What each function of [`API.md`](./API.md) costs: the first call in a fresh process (the median of 20 processes) / later calls (the median of up to 100 batches). `none` marks a machine with nothing to report, such as no battery or no limit, so the time is that of finding out; `n/a` a reading the machine does not have. GitHub gives a job whichever processor is free, so the same reading varies up to threefold between runs. The timing itself adds about a nanosecond, so nothing under 2 ns is told apart. Functions that wait for a window (`cpu::usage`, `mem::activity`, `disk::io`, `net::traffic`) take as long as the window.
+
+| Reading | Linux x86-64 | Linux Arm64 | Docker 1 GiB, 2 CPUs | Windows | macOS Intel |
+|---|---|---|---|---|---|
+| `os::name()` | 19 µs / 2.1 ns | 45 µs / under 2 ns | 33 µs / 2.7 ns | 32 µs / 2.2 ns | 70 µs / 4.0 ns |
+| `os::version()` | 19 µs / 2.1 ns | 45 µs / under 2 ns | 32 µs / 2.7 ns | 28 µs / 2.2 ns | 69 µs / 3.7 ns |
+| `os::is_like()` | 19 µs / 6.3 ns | 46 µs / 8.5 ns | 31 µs / 10 ns | 30 µs / under 2 ns | 69 µs / 7.8 ns |
+| `os::is_64bit()` | 19 µs / 4.7 ns | 44 µs / under 2 ns | 32 µs / 5.8 ns | 31 µs / 2.2 ns | 69 µs / 3.7 ns |
+| `os::form_factor()` | 89 µs / 4.7 ns | 163 µs / under 2 ns | 196 µs / 5.8 ns | 67 µs / 2.4 ns | 86 µs / 3.4 ns |
+| `cpu::name()` | 48 µs / 2.1 ns | 41 µs / 2.5 ns | 82 µs / 2.7 ns | 25 µs / 2.2 ns | 82 µs / 3.2 ns |
+| `cpu::logical()` | 13 µs / under 2 ns | 35 µs / under 2 ns | 22 µs / under 2 ns | 2.5 µs / under 2 ns | 27 µs / 2.9 ns |
+| `cpu::physical()` | 33 µs / under 2 ns | 78 µs / under 2 ns | 60 µs / under 2 ns | 6.8 µs / under 2 ns | 32 µs / 3.2 ns |
+| `cpu::packages()` | 48 µs / under 2 ns | 103 µs / under 2 ns | 78 µs / 2.4 ns | 7.1 µs / 2.2 ns | 46 µs / 3.4 ns |
+| `cpu::native_arch()` | 10 µs / 4.7 ns | 25 µs / under 2 ns | 17 µs / 5.8 ns | 1.1 µs / 2.2 ns | 24 µs / 3.8 ns |
+| `cpu::available()` | 81 µs / 12 µs | 147 µs / 19 µs | 143 µs / 29 µs | 8.0 µs / 600 ns | 40 µs / 3.5 µs |
+| `cpu::online()` | 16 µs / 2.0 µs | 44 µs / 3.3 µs | 31 µs / 7.4 µs | 3.5 µs / 196 ns | 42 µs / 3.2 µs |
+| `cpu::count()` | 119 µs / 14 µs | 228 µs / 22 µs | 206 µs / 36 µs | 14 µs / 823 ns | 55 µs / 5.6 µs |
+| `cpu::quota()` | 63 µs / 4.6 µs, none | 108 µs / 8.4 µs, none | 96 µs / 7.3 µs | 2.2 µs / 171 ns, none | 2.5 µs / 4.2 ns, none |
+| `cpu::frequency()` | 9.0 µs / under 2 ns | 28 µs / under 2 ns | 15 µs / 2.4 ns | 23 µs / 2.2 ns | 28 µs / 2.9 ns |
+| `cpu::current_frequency()` | 27 µs / 16 µs, none | 58 µs / 22 µs, none | 42 µs / 28 µs, none | 7.8 µs / 350 ns | 2.5 µs / 2.8 ns, none |
+| `cpu::features()` | 11 µs / under 2 ns | 1.0 µs / 2.0 ns | 5.3 µs / under 2 ns | 22 µs / under 2 ns | 76 µs / 2.9 ns |
+| `cpu::topology()` | 1.4 ms / under 2 ns | 2.4 ms / under 2 ns | 3.9 ms / 2.4 ns | 24 µs / 2.2 ns | 120 µs / 3.4 ns |
+| `cpu::caches()` | 1.4 ms / under 2 ns | 2.4 ms / under 2 ns | 3.9 ms / 2.4 ns | 24 µs / 2.2 ns | 104 µs / 4.2 ns |
+| `cpu::numa_nodes()` | 1.4 ms / under 2 ns | 2.4 ms / under 2 ns | 3.9 ms / 2.4 ns | 19 µs / 2.2 ns | 124 µs / 3.9 ns |
+| `cpu::times()` | 20 µs / 6.3 µs | 34 µs / 6.3 µs | 28 µs / 14 µs | 8.9 µs / 4.8 µs | 96 µs / 45 µs |
+| `cpu::Sampler::sample()` | 7.4 µs / 6.4 µs | 7.7 µs / 6.3 µs | 15 µs / 14 µs | 5.6 µs / 4.9 µs | 51 µs / 51 µs |
+| `cpu::Sampler::sample_per_core()` | 8.4 µs / 7.1 µs | 8.8 µs / 6.7 µs | 15 µs / 14 µs | 14 µs / 9.8 µs | 60 µs / 61 µs |
+| `cpu::load()` | 9.6 µs / 1.6 µs | 26 µs / 2.7 µs | 17 µs / 6.2 µs | 400 ns / under 2 ns, none | 12 µs / 1.7 µs |
+| `cpu::pressure()` | 58 µs / 2.8 µs | 108 µs / 4.5 µs | 99 µs / 8.7 µs | 300 ns / under 2 ns, none | 2.4 µs / 4.2 ns, none |
+| `mem::total()` | 73 µs / 10 µs | 129 µs / 14 µs | 116 µs / 21 µs | 5.6 µs / 533 ns | 30 µs / 18 ns |
+| `mem::used()` | 72 µs / 10 µs | 149 µs / 14 µs | 145 µs / 43 µs | 6.2 µs / 543 ns | 38 µs / 2.9 µs |
+| `mem::used_percent()` | 75 µs / 10 µs | 124 µs / 14 µs | 143 µs / 44 µs | 5.8 µs / 541 ns | 44 µs / 2.7 µs |
+| `mem::snapshot()` | 74 µs / 10 µs | 125 µs / 14 µs | 159 µs / 57 µs | 5.4 µs / 545 ns | 45 µs / 3.2 µs |
+| `mem::host_total()` | 66 µs / 5.4 µs | 108 µs / 6.2 µs | 108 µs / 13 µs | 2.9 µs / 331 ns | 31 µs / 25 ns |
+| `mem::host_free()` | 66 µs / 5.4 µs | 109 µs / 6.1 µs | 109 µs / 13 µs | 3.4 µs / 329 ns | 41 µs / 2.6 µs |
+| `mem::limit()` | 75 µs / 10 µs, none | 126 µs / 14 µs, none | 131 µs / 34 µs | 6.0 µs / 532 ns, none | 30 µs / 27 ns, none |
+| `mem::swap()` | 66 µs / 5.5 µs | 114 µs / 6.2 µs | 107 µs / 13 µs | 2.9 µs / 336 ns | 33 µs / 1.7 µs |
+| `mem::page_size()` | 2.5 µs / under 2 ns | 6.9 µs / under 2 ns | 3.4 µs / 2.4 ns | 2.8 µs / 2.3 ns | 22 µs / 3.8 ns |
+| `mem::pressure()` | 59 µs / 2.8 µs | 104 µs / 4.5 µs | 101 µs / 8.7 µs | 9.5 µs / 873 ns | 22 µs / 4.5 µs |
+| `mem::events()` | 58 µs / 2.2 µs | 142 µs / 3.8 µs | 100 µs / 7.7 µs | 400 ns / under 2 ns, none | 2.8 µs / 2.3 ns, none |
+| `mem::Sampler::sample()` | 15 µs / 12 µs | 16 µs / 14 µs | 34 µs / 31 µs | 1.3 µs / 176 ns | 9.8 µs / 3.0 µs |
+| `mem::huge_pages()` | 23 µs / 7.4 µs | 42 µs / 9.5 µs | 36 µs / 20 µs | 2.8 µs / 2.9 ns | 2.9 µs / 2.7 ns, none |
+| `mem::modules()` | n/a | n/a | n/a | 41 µs / 149 ns | 285 µs / 92 µs |
+| `disk::space()` | 3.5 µs / 388 ns | 11 µs / 527 ns | 5.9 µs / 1.3 µs | 35 µs / 6.1 µs | 20 µs / 2.4 µs |
+| `disk::list()` | 63 µs / 32 µs | 134 µs / 50 µs | 99 µs / 70 µs | 218 µs / 77 µs | 635 µs / 307 µs |
+| `disk::of()` | 39 µs / 17 µs | 87 µs / 23 µs | 68 µs / 49 µs | 328 µs / 165 µs | 654 µs / 286 µs |
+| `disk::io_totals()` | 30 µs / 13 µs | 54 µs / 15 µs | 52 µs / 35 µs | 54 µs / 10 µs | 379 µs / 126 µs |
+| `disk::io_counters()` | 29 µs / 13 µs | 51 µs / 15 µs | 53 µs / 36 µs | 46 µs / 11 µs | 462 µs / 182 µs |
+| `disk::IoSampler::sample()` | 15 µs / 13 µs | 16 µs / 15 µs | 38 µs / 35 µs | 12 µs / 10 µs | 136 µs / 104 µs |
+| `disk::pressure()` | 58 µs / 2.9 µs | 113 µs / 4.5 µs | 98 µs / 8.7 µs | 200 ns / under 2 ns, none | 2.9 µs / 4.3 ns, none |
+| `net::interfaces()` | 89 µs / 48 µs | 773 µs / 595 µs | 142 µs / 99 µs | 2.3 ms / 821 µs | 203 µs / 157 µs |
+| `net::primary()` | 104 µs / 56 µs | 824 µs / 656 µs | 166 µs / 120 µs | 2.8 ms / 812 µs | 373 µs / 201 µs |
+| `net::addresses()` | 40 µs / 13 µs | 104 µs / 20 µs | 60 µs / 31 µs | 2.3 ms / 462 µs | 114 µs / 36 µs |
+| `net::dns()` | 16 µs / 4.3 µs | 32 µs / 3.0 µs | 20 µs / 6.8 µs | 2.2 ms / 613 µs | 3.2 ms / 442 µs |
+| `net::totals()` | 15 µs / 5.0 µs | 40 µs / 8.1 µs | 27 µs / 15 µs | 438 µs / 277 µs | 137 µs / 84 µs |
+| `net::counters()` | 18 µs / 5.0 µs | 45 µs / 8.3 µs | 28 µs / 13 µs | 431 µs / 270 µs | 145 µs / 102 µs |
+| `net::Sampler::sample()` | 6.9 µs / 5.0 µs | 10 µs / 8.1 µs | 14 µs / 13 µs | 298 µs / 284 µs | 113 µs / 108 µs |
+| `net::connections()` | 37 µs / 22 µs | 75 µs / 35 µs | 92 µs / 74 µs | 92 µs / 5.9 µs | 23 µs / 6.6 µs |
+| `host::name()` | 7.4 µs / 1.7 µs | 18 µs / 2.7 µs | 14 µs / 6.7 µs | 24 µs / 28 ns | 28 µs / 3.4 µs |
+| `host::uptime()` | 1.3 µs / 24 ns | 3.5 µs / 34 ns | 1.9 µs / 25 ns | 1.0 µs / 2.8 ns | 15 µs / 59 ns |
+| `host::boot_time()` | 19 µs / 7.2 µs | 31 µs / 6.1 µs | 26 µs / 14 µs | 2.6 µs / 2.2 ns | 20 µs / 3.5 µs |
+| `host::processes()` | 88 µs / 47 µs | 160 µs / 44 µs | 50 µs / 32 µs | 27 µs / 6.9 µs | 121 µs / 18 µs |
+| `host::open_files()` | 9.5 µs / 1.8 µs | 24 µs / 2.9 µs | 16 µs / 7.4 µs | 21 µs / 6.9 µs | 27 µs / 8.0 µs |
+| `host::timezone()` | 13 µs / 667 ns | 35 µs / 938 ns | 16 µs / 2.8 µs | 206 µs / 245 ns | 1.1 ms / 7.4 µs |
+| `host::locale()` | 3.9 µs / under 2 ns | 8.0 µs / 2.5 ns | 4.1 µs / 2.4 ns | 40 µs / 2.2 ns | 49 µs / 4.0 ns |
+| `host::model()` | 35 µs / under 2 ns | 86 µs / under 2 ns | 103 µs / 2.4 ns | 26 µs / 2.2 ns | 491 µs / 3.8 ns |
+| `host::firmware()` | 36 µs / 2.1 ns | 87 µs / under 2 ns | 103 µs / 2.7 ns | 27 µs / 2.3 ns | 466 µs / 3.9 ns |
+| `host::board()` | 35 µs / under 2 ns | 89 µs / 2.6 ns | 103 µs / 2.4 ns | 28 µs / 2.2 ns | 523 µs / 4.2 ns |
+| `host::clock_sync()` | 1.6 µs / 634 ns | 3.2 µs / 899 ns | 2.3 µs / 1.4 µs | 300 ns / under 2 ns, none | 7.4 µs / 846 ns, none |
+| `host::sessions()` | 11 µs / 2.9 µs | 31 µs / 4.8 µs | 10 µs / 4.0 µs | 2.2 ms / 737 µs | 177 µs / 87 µs |
+| `virt::detect()` | 80 µs / under 2 ns | 159 µs / under 2 ns | 181 µs / 2.4 ns | 52 µs / 2.2 ns | 88 µs / 3.9 ns |
+| `virt::cloud()` | 96 µs / 4.7 ns | 194 µs / under 2 ns | 243 µs / 5.8 ns | 56 µs / 2.2 ns | 9.2 µs / 3.2 ns |
+| `power::has_battery()` | 8.3 µs / 4.7 ns | 30 µs / under 2 ns | 17 µs / 5.8 ns | 2.6 µs / 2.2 ns | 720 µs / 3.4 ns |
+| `power::battery()` | 8.6 µs / 2.6 µs, none | 28 µs / 4.8 µs, none | 21 µs / 12 µs, none | 2.2 µs / 95 ns, none | 688 µs / 135 µs, none |
+| `power::on_ac()` | 7.5 µs / 1.5 µs, none | 27 µs / 2.8 µs, none | 16 µs / 6.8 µs, none | 1.8 µs / 91 ns | 1.5 ms / 377 µs |
+| `process::id()` | 2.9 µs / 108 ns | 6.5 µs / 211 ns | 3.5 µs / 385 ns | 800 ns / 2.2 ns | 7.5 µs / 13 ns |
+| `process::parent_id()` | 15 µs / 3.8 µs | 34 µs / 5.2 µs | 25 µs / 13 µs | 1.2 ms / 2.2 ns | 5.5 µs / 441 ns |
+| `process::memory()` | 11 µs / 1.6 µs | 29 µs / 2.8 µs | 19 µs / 6.6 µs | 1.7 µs / 127 ns | 12 µs / 1.8 µs |
+| `process::peak_memory()` | 16 µs / 4.0 µs | 32 µs / 5.4 µs | 26 µs / 13 µs | 1.7 µs / 126 ns | 8.6 µs / 872 ns |
+| `process::memory_detail()` | 18 µs / 5.8 µs | 33 µs / 6.8 µs | 29 µs / 14 µs | 2.9 µs / 443 ns | 24 µs / 4.8 µs |
+| `process::cpu_time()` | 2.1 µs / 254 ns | 5.4 µs / 386 ns | 3.4 µs / 795 ns | 1.2 µs / 96 ns | 7.9 µs / 727 ns |
+| `process::threads()` | 16 µs / 4.2 µs | 31 µs / 5.5 µs | 27 µs / 13 µs | 1.3 ms / 1.2 ms | 11 µs / 1.3 µs |
+| `process::open_files()` | 14 µs / 2.4 µs | 28 µs / 3.7 µs | 24 µs / 8.0 µs | 800 ns / 87 ns | 17 µs / 3.3 µs |
+| `process::limits()` | 3.2 µs / 688 ns | 7.9 µs / 1.2 µs | 5.4 µs / 2.2 µs | 1.6 µs / 196 ns | 14 µs / 2.8 µs |
+| `process::started_at()` | 27 µs / 9.9 µs | 49 µs / 10 µs | 42 µs / 23 µs | 1.2 µs / 97 ns | 17 µs / 1.3 µs |
+| `process::user()` | 38 µs / 4.1 µs | 74 µs / 6.1 µs | 71 µs / 11 µs | 543 µs / 12 µs | 3.5 ms / 1.7 µs |
+| `process::is_elevated()` | 2.8 µs / 103 ns | 6.3 µs / 213 ns | 3.9 µs / 399 ns | 3.9 µs / 667 ns | 6.6 µs / 547 ns |
+| `process::io()` | 10 µs / 1.8 µs | 24 µs / 3.1 µs | 19 µs / 6.8 µs | 1.7 µs / 253 ns | 12 µs / 1.4 µs |
+| `process::info()` | 100 µs / 33 µs | 169 µs / 42 µs | 184 µs / 88 µs | 2.5 ms / 13 µs | 3.8 ms / 22 µs |
+| `process::launch()` | 92 µs / 2.1 ns | 180 µs / under 2 ns | 196 µs / 2.7 ns | 106 µs / 2.2 ns | 116 µs / 3.6 ns |
+| `process::CpuSampler::sample()` | 12 µs / 304 ns | 29 µs / 439 ns | 23 µs / 826 ns | 3.1 µs / 140 ns | 33 µs / 1.1 µs |
+| `process::Guard, taken and released` | 448 µs / 405 µs | 845 µs / 665 µs | 778 µs / 880 µs | 6.2 ms / 4.8 ms | 10 ms / 9.9 ms |
+| `Instance::start()` | 51 µs / under 2 ns | 109 µs / under 2 ns | 89 µs / 2.4 ns | 687 µs / 2.2 ns | 3.6 ms / 3.4 ns |
+| `Instance::uptime()` | 181 ns / 27 ns | 176 ns / 38 ns | 151 ns / 27 ns | 300 ns / 30 ns | 3.5 µs / 77 ns |
+| `Instance::is_current_process()` | 337 ns / 109 ns | 432 ns / 211 ns | 601 ns / 392 ns | 500 ns / 2.9 ns | 870 ns / 15 ns |
+| `gpu::list()` | 27 µs / 11 µs | 662 µs / 584 µs | 83 µs / 56 µs | 76 µs / 38 µs | 715 µs / 488 µs |
+| `sensors::temperatures()` | 499 ms / 500 ms | 32 µs / 6.2 µs | 280 µs / 196 µs | 25 ms / 32 ms | n/a |
+| `summary()` | 278 µs / 32 µs | 408 µs / 49 µs | 577 µs / 109 µs | 102 µs / 1.6 µs | 239 µs / 13 µs |
+| `security::posture()` | 335 µs / 175 µs | 641 µs / 367 µs | 433 µs / 230 µs | 276 µs / 46 µs | 6.3 µs / 530 ns |
+| `readiness::report()` | 1.5 ms / 55 µs | 2.6 ms / 86 µs | 4.2 ms / 189 µs | 825 µs / 306 µs | 222 µs / 26 µs |
+| `bench::environment()` | 140 µs / 29 µs | 238 µs / 48 µs | 312 µs / 99 µs | 101 ms / 101 ms | 1.7 ms / 489 µs |
+| `device::id()` | 15 µs / 1.7 µs | 26 µs / 2.8 µs | n/a | 22 µs / 4.5 µs | 102 µs / 4.0 µs |
+| `device::fingerprint()` | 230 µs / 63 µs | 935 µs / 634 µs | 439 µs / 156 µs | 2.5 ms / 808 µs | 647 µs / 214 µs |
+| `device::report()` | 219 µs / 63 µs | 941 µs / 651 µs | 435 µs / 152 µs | 2.4 ms / 828 µs | 467 µs / 199 µs |
+
 ## Below the bar
 
 Every reading not at least 20% ahead, with the reason as far as it is known. Those marked **open** are carried into the pre-1.0 pass; none is final.
@@ -102,5 +209,6 @@ Every reading not at least 20% ahead, with the reason as far as it is known. Tho
 cd bench
 cargo bench --bench readings          # warm
 cargo run --release --bin cold 200    # cold
+cargo run --release --bin costs 20    # every reading, first and later calls
 bash gate.sh ../base .. 3             # the regression gate against another checkout
 ```

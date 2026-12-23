@@ -145,7 +145,7 @@ impl VulnStatus {
 }
 
 /// The machine's security settings, read once now. Never fails: each field the
-/// OS does not answer is `None`. Costs 0.1 to 2 ms [est.].
+/// OS does not answer is `None`. Costs up to 1 ms.
 #[must_use]
 pub fn posture() -> Posture {
     let mut p = crate::sys::posture();

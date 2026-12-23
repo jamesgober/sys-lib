@@ -18,7 +18,7 @@
 
 The complete public API of sys-lib 1.0, locked at `0.2.0` and extended at James's review (D-028 to D-031): everything listed here ships before 1.0, nothing waits for a later 1.x. Every item carries the version it arrives in (**Since**); the published crate exposes only what is implemented, so an item marked `0.4` does not exist in `0.3`. Signatures here are the contract: a change after `0.2.0` is recorded in the decision log of [`../dev/PLAN.md`](../dev/PLAN.md). Where an operating system has no such fact, the item says so and returns `Error::Unsupported`, `None`, or an `Unknown` variant; it never guesses. The exact file, system call, or API behind every reading, per OS, is in [`SOURCES.md`](./SOURCES.md).
 
-Costs are estimates (marked [est.]) until they are measured in `0.7.0`; measured numbers then replace them, labelled as measured.
+Costs are measured: the median on GitHub's runners (4 CPUs or 3, few mounts and processes) once the first call is done, as a range where two runners of one system differ. [`PERFORMANCE.md`](./PERFORMANCE.md#every-reading) has every reading per runner, first calls, and a container; a machine with more CPUs, disks, or processes pays more where a reading lists them.
 
 <sub>Copyright &copy; 2026 <strong>James Gober</strong>.</sub>
 
@@ -128,8 +128,8 @@ The examples here start with `use sys_lib as sys;` so they compile as written ei
 | Kind | Cached | Cost after the first call | Examples |
 |---|---|---|---|
 | compile-time constant | in the binary | 0 | `os::kind()`, `cpu::arch()` |
-| static fact | once per process, in a `OnceLock` | about 1 ns [est.] | `os::name()`, `cpu::name()`, `cpu::physical()`, `virt::detect()` |
-| live reading | never | one file read or system call, 0.2 to 20 µs [est.] | `mem::used()`, `host::uptime()`, `disk::space()` |
+| static fact | once per process, in a `OnceLock` | a few ns | `os::name()`, `cpu::name()`, `cpu::physical()`, `virt::detect()` |
+| live reading | never | a few file reads or system calls, mostly 0.1 to 20 µs | `mem::used()`, `host::uptime()`, `disk::space()` |
 | sampled value | in a caller-owned sampler | one reading and a subtraction | `cpu::Sampler`, `net::Sampler` |
 
 A static fact that failed is cached as failed (the reason is kept, not retried). Live readings that look static but are not: `mem::total()` (cgroup resize, ballooning), `cpu::available()` and `cpu::online()` (affinity, hot-plug, quota), `host::name()`, `host::timezone()`, `net::interfaces()`.
@@ -429,7 +429,7 @@ impl Summary {
 impl fmt::Display for Summary;   // several lines, for the first log lines and support bundles
 ```
 
-Every static fact plus one memory snapshot and the uptime, for the start-up log line, a health endpoint, or a support bundle. It never fails: a reading that fails becomes `None` in its field. It deliberately carries **no** host name, user name, MAC address, or device id, because it is meant for output that leaves the machine (threat T13). Cost: the first call reads every static fact; later calls 5 to 20 µs [est.] (memory and uptime are live).
+Every static fact plus one memory snapshot and the uptime, for the start-up log line, a health endpoint, or a support bundle. It never fails: a reading that fails becomes `None` in its field. It deliberately carries **no** host name, user name, MAC address, or device id, because it is meant for output that leaves the machine (threat T13). Cost: the first call reads every static fact; later calls Linux 32 to 88 µs, macOS 5 to 13 µs, Windows 2 to 4 µs (memory, load, and uptime are live).
 
 ```rust
 use sys_lib as sys;
@@ -499,7 +499,7 @@ impl fmt::Display for PublicBuild<'_>;   // site 0.3.0
 
 | Id | Item | Tier | Cost |
 |---|---|---|---|
-| BLD-01 | `build::emit()` | 1 | build time only: runs `git` and `$RUSTC`, 20 to 60 ms [est.] |
+| BLD-01 | `build::emit()` | 1 | build time only: one run of `git` and one of `$RUSTC` |
 | BLD-02 | `build_info!()` | 1 | 0 at run time |
 | BLD-03 | `BuildInfo` fields, `Display` | 1 | `Display` writes about 80 bytes |
 | BLD-04 | `write_kv`, `write_json` | 2 | no allocation |
@@ -576,14 +576,14 @@ impl fmt::Debug for InstanceId;     // InstanceId(01J9ZQ4M8T6Y2K5V3W1X7R0B9C)
 impl FromStr for InstanceId;
 ```
 
-| Id | Item | Tier | Cost [est.] |
+| Id | Item | Tier | Cost |
 |---|---|---|---|
-| INS-01 | `Instance::start()` | 1 | first call: a ULID (about 50 ns), the host name, and the user (5 to 20 µs); later about 1 ns |
-| INS-02 | `instance::current()` | 1 | about 1 ns |
-| INS-03 | `id`, `started_at`, `uptime`, `host`, `pid`, `user_at_start` | 1 | about 1 ns; `uptime` one monotonic clock read (about 20 ns) |
-| INS-04 | `InstanceId` | 1 | `Display` about 30 ns |
+| INS-01 | `Instance::start()` | 1 | a few ns; first call Linux 51 to 109 µs, macOS 3.6 ms, Windows 687 µs |
+| INS-02 | `instance::current()` | 1 | a few ns |
+| INS-03 | `id`, `started_at`, `uptime`, `host`, `pid`, `user_at_start` | 1 | a few ns; `uptime` one monotonic clock read, Linux 27 to 38 ns, macOS 77 ns, Windows 30 ns |
+| INS-04 | `InstanceId` | 1 | no system call |
 | INS-05 | `write_kv`, `write_json`, `Display` | 2 | no allocation |
-| INS-06 | `is_current_process()` | 1 | about 20 ns |
+| INS-06 | `is_current_process()` | 1 | Linux 109 to 211 ns, macOS 15 ns, Windows a few ns |
 
 `start()` never fails and is safe to call from many threads at once: exactly one instance is created. The user is recorded **at start**, before a privilege drop; the current effective user is always `process::user()`. A process created with `fork()` and no `exec` inherits the parent's instance; `is_current_process()` says so, and forked workers must not log under the parent's id. `InstanceId::parse` rejects anything but exactly 26 valid characters with `InvalidInput`.
 
@@ -680,21 +680,21 @@ pub struct ProcessInfo {
 pub struct InfoOptions { pub with_threads: bool }   // Windows: the thread count walks a system-wide snapshot
 ```
 
-| Id | Item | Since | Linux | macOS | Windows | Cost [est.] |
+| Id | Item | Since | Linux | macOS | Windows | Cost |
 |---|---|---|---|---|---|---|
-| PRC-01 | `id()` | 0.3 | std | std | std | 20 ns |
-| PRC-02 | `parent_id()` | 0.4 | `PPid` in `/proc/self/status` | `getppid` | toolhelp snapshot entry for this pid, cached after the first call | 2 µs / 0.1 µs / 1 ms first, then 1 ns |
-| PRC-03 | `memory()` | 0.4 | `/proc/self/statm` field 2 × page size | `task_info(MACH_TASK_BASIC_INFO)` | `K32GetProcessMemoryInfo` working set | 2 µs / 0.5 µs / 0.5 µs |
-| PRC-04 | `peak_memory()` | 0.4 | `VmHWM` | `getrusage` `ru_maxrss` (bytes on macOS, KiB on Linux) | `PeakWorkingSetSize` | 3 µs / 0.5 µs / 0.5 µs |
-| PRC-05 | `memory_detail()` | 0.4 | `/proc/self/status` | `task_info` + `proc_pid_rusage` | `PROCESS_MEMORY_COUNTERS_EX` | 4 µs / 2 µs / 1 µs |
-| PRC-06 | `cpu_time()` | 0.4 | `getrusage` | `getrusage` | `GetProcessTimes` | 0.3 µs |
-| PRC-07 | `threads()` | 0.4 | `Threads` in `/proc/self/status` | `proc_pidinfo(PROC_PIDTASKINFO)` | toolhelp process snapshot (every process on the machine), this process's thread count | 3 µs / 2 µs / 5 to 60 ms |
-| PRC-08 | `open_files()` | 0.4 | entries of `/proc/self/fd` | `proc_pidinfo(PROC_PIDLISTFDS)` | `GetProcessHandleCount` | 1 µs per 100 / 2 µs / 0.3 µs |
-| PRC-09 | `limits()` | 0.4 | `getrlimit` × 5 | `getrlimit` × 5 | job-object limits when present; otherwise `None` | 1 µs |
-| PRC-10 | `started_at()` | 0.4 | `/proc/self/stat` field 22 + boot time | `proc_pidinfo(PROC_PIDTBSDINFO)` | `GetProcessTimes` creation time | 4 µs / 2 µs / 0.3 µs |
-| PRC-11 | `user()` | 0.3 | `geteuid` + `getpwuid_r` | same | `GetUserNameW`; `is_admin` from the token | 5 to 50 µs |
-| PRC-12 | `is_elevated()` | 0.3 | `geteuid() == 0` | same | `GetTokenInformation(TokenElevation)` | 0.1 µs / 0.1 µs / 2 µs |
-| PRC-13 | `info()`, `info_with()` | 0.4 | each reading once | | | about the sum of the readings |
+| PRC-01 | `id()` | 0.3 | std | std | std | Linux 108 to 211 ns, macOS 13 ns, Windows a few ns |
+| PRC-02 | `parent_id()` | 0.4 | `PPid` in `/proc/self/status` | `getppid` | toolhelp snapshot entry for this pid, cached after the first call | Linux 3.8 to 5.2 µs, macOS 441 ns, Windows a few ns; first call on Windows 1.2 ms, more with many processes |
+| PRC-03 | `memory()` | 0.4 | `/proc/self/statm` field 2 × page size | `task_info(MACH_TASK_BASIC_INFO)` | `K32GetProcessMemoryInfo` working set | Linux 1.6 to 2.8 µs, macOS 1.8 µs, Windows 127 ns |
+| PRC-04 | `peak_memory()` | 0.4 | `VmHWM` | `getrusage` `ru_maxrss` (bytes on macOS, KiB on Linux) | `PeakWorkingSetSize` | Linux 4 to 5.4 µs, macOS 872 ns, Windows 126 ns |
+| PRC-05 | `memory_detail()` | 0.4 | `/proc/self/status` | `task_info` + `proc_pid_rusage` | `PROCESS_MEMORY_COUNTERS_EX` | Linux 5.8 to 6.8 µs, macOS 4.8 µs, Windows 443 ns |
+| PRC-06 | `cpu_time()` | 0.4 | `getrusage` | `getrusage` | `GetProcessTimes` | Linux 254 to 386 ns, macOS 727 ns, Windows 96 ns |
+| PRC-07 | `threads()` | 0.4 | `Threads` in `/proc/self/status` | `proc_pidinfo(PROC_PIDTASKINFO)` | toolhelp process snapshot (every process on the machine), this process's thread count | Linux 4.2 to 5.5 µs, macOS 1.3 µs, Windows 1.2 ms, 40 ms and more on a desktop with many processes |
+| PRC-08 | `open_files()` | 0.4 | entries of `/proc/self/fd` | `proc_pidinfo(PROC_PIDLISTFDS)` | `GetProcessHandleCount` | Linux 2.4 to 3.7 µs, macOS 3.3 µs, Windows 87 ns; on Linux it grows with the open files |
+| PRC-09 | `limits()` | 0.4 | `getrlimit` × 5 | `getrlimit` × 5 | job-object limits when present; otherwise `None` | Linux 688 ns to 1.2 µs, macOS 2.8 µs, Windows 196 ns |
+| PRC-10 | `started_at()` | 0.4 | `/proc/self/stat` field 22 + boot time | `proc_pidinfo(PROC_PIDTBSDINFO)` | `GetProcessTimes` creation time | Linux 9.9 to 10 µs, macOS 1.3 µs, Windows 97 ns |
+| PRC-11 | `user()` | 0.3 | `geteuid` + `getpwuid_r` | same | `GetUserNameW`; `is_admin` from the token | Linux 4.1 to 6.1 µs, macOS 1.7 µs, Windows 12 µs; first call Linux 38 to 74 µs, macOS 3.5 ms, Windows 543 µs |
+| PRC-12 | `is_elevated()` | 0.3 | `geteuid() == 0` | same | `GetTokenInformation(TokenElevation)` | Linux 103 to 213 ns, macOS 547 ns, Windows 667 ns |
+| PRC-13 | `info()`, `info_with()` | 0.4 | each reading once | | | Linux 33 to 42 µs, macOS 22 µs, Windows 13 µs |
 
 `memory()`, `peak_memory()`, `cpu_time()`, `threads()` (Linux, macOS), `open_files()`, and `limits()` allocate nothing. `user()` allocates the name. On Linux and macOS, `user()` goes through the system's user database (NSS), which can read `/etc/passwd` or, with LDAP users, wait on the network; that is stated so callers do not put it on a hot path. On Windows, `threads()` walks a system-wide thread snapshot whose cost grows with the machine's total thread count; `info()` skips it unless `InfoOptions { with_threads: true }` is passed.
 
@@ -742,11 +742,11 @@ pub struct ProcessIo {
 }
 ```
 
-| OS | Source | Cost [est.] |
+| OS | Source | Cost |
 |---|---|---|
-| Linux | `/proc/self/io` (`read_bytes`, `write_bytes`: storage; `syscr`, `syscw`) | 3 µs |
-| macOS | `proc_pid_rusage(RUSAGE_INFO_V2)` (`ri_diskio_bytesread`, `ri_diskio_byteswritten`) | 2 µs |
-| Windows | `GetProcessIoCounters` (all I/O, files and network: `storage_only` is false) | 0.3 µs |
+| Linux | `/proc/self/io` (`read_bytes`, `write_bytes`: storage; `syscr`, `syscw`) | 1.8 to 3.1 µs |
+| macOS | `proc_pid_rusage(RUSAGE_INFO_V2)` (`ri_diskio_bytesread`, `ri_diskio_byteswritten`) | 1.4 µs |
+| Windows | `GetProcessIoCounters` (all I/O, files and network: `storage_only` is false) | 253 ns |
 
 How much this process has read from and written to storage, for a database's own write amplification or a backup tool's throughput. A `process::IoSampler` is not needed: `ProcessIo` values subtract (`Sub` is implemented) and `Rate::per(bytes, interval)` turns a difference into a rate.
 
@@ -821,7 +821,7 @@ pub struct ProcessUsage {
 }
 ```
 
-The share of CPU this process used since the previous sample. Owned by the caller: two monitors keep two samplers and never disturb each other. Returns `TooSoon` when no time passed on the OS clock since the previous sample. Cost: about 0.4 µs per sample [est.].
+The share of CPU this process used since the previous sample. Owned by the caller: two monitors keep two samplers and never disturb each other. Returns `TooSoon` when no time passed on the OS clock since the previous sample. Cost per sample: Linux 304 to 439 ns, macOS 1.1 µs, Windows 140 ns.
 
 ```rust
 use sys_lib as sys;
@@ -895,9 +895,9 @@ pub enum GuardWarning {
 }
 ```
 
-| Id | Item | Tier | Cost [est.] |
+| Id | Item | Tier | Cost |
 |---|---|---|---|
-| PRC-20 | `process::guard(name)` | 1 | 10 to 100 µs, once |
+| PRC-20 | `process::guard(name)` | 1 | Linux 405 to 665 µs, macOS 9.9 ms, Windows 4.8 ms to take and release, once |
 | PRC-21 | `Guard::builder` and options | 2 | same |
 | PRC-22 | `Guard::report`, `GuardReport` | 1 | 0 |
 | PRC-23 | lock directory hardening | 1 | one `stat` and one `statfs` |
@@ -1047,14 +1047,14 @@ pub enum Source { OsRelease, UsrLibOsRelease, LegacyRelease, Sysctl, Registry, S
 |---|---|---|---|---|
 | OS-01 | `kind()` | 0.3 | 0 (const) | yes / yes |
 | OS-02 | `is_*` constants | 0.3 | 0 (const) | yes / yes |
-| OS-03 | `name()` | 0.3 | about 1 ns; first call 10 to 50 µs [est.] | yes / yes |
-| OS-04 | `version()` | 0.3 | about 1 ns | yes / yes |
-| OS-05 | `kernel()` | 0.3 | about 1 ns | yes / yes |
-| OS-06 | `distro()`, `distro_id()`, `is_like()`, `os_release()` | 0.3 | about 1 ns (`is_like` a few ns) | `"Android"` / `"iOS"`; `os_release()` `None` |
-| OS-07 | `info()` | 0.3 | about 1 ns | yes / yes |
-| OS-08 | `edition()`, `is_server_edition()` | 0.5 | about 1 ns | `None` |
-| OS-09 | `codename()` | 0.5 | about 1 ns | `None` |
-| OS-10 | `is_64bit()` | 0.5 | about 1 ns | yes |
+| OS-03 | `name()` | 0.3 | a few ns; first call Linux 19 to 45 µs, macOS 70 µs, Windows 32 µs | yes / yes |
+| OS-04 | `version()` | 0.3 | a few ns | yes / yes |
+| OS-05 | `kernel()` | 0.3 | a few ns | yes / yes |
+| OS-06 | `distro()`, `distro_id()`, `is_like()`, `os_release()` | 0.3 | a few ns | `"Android"` / `"iOS"`; `os_release()` `None` |
+| OS-07 | `info()` | 0.3 | a few ns | yes / yes |
+| OS-08 | `edition()`, `is_server_edition()` | 0.5 | a few ns | `None` |
+| OS-09 | `codename()` | 0.5 | a few ns | `None` |
+| OS-10 | `is_64bit()` | 0.5 | a few ns | yes |
 
 **The distribution, on every OS.** `distro()` names the distribution and `distro_id()` gives its lowercase id. On Linux they are the os-release `NAME` and `ID` ("Ubuntu" and `ubuntu`, "Fedora Linux" and `fedora`, "Arch Linux" and `arch`); everywhere else they name the operating system: "Windows" and `windows`, "macOS" and `macos`, "Android" and `android`, "iOS" and `ios`, "FreeBSD" and `freebsd`. They never fail and never return an empty string.
 
@@ -1118,7 +1118,7 @@ pub struct Detection<T> { pub value: T, pub source: &'static str, pub confidence
 pub enum Confidence { None, Low, Medium, High }
 ```
 
-What kind of machine this is, from the firmware chassis type, the ACPI power-management profile, the platform role, the model identifier, or a battery, first answer wins (the order per OS is in [`SOURCES.md`](./SOURCES.md)). On Linux, `CHASSIS=` in `/etc/machine-info` overrides the firmware, as systemd honours it. Inside a VM the chassis describes virtual hardware, so the answer is `Unknown` unless an administrator said otherwise: an honest unknown, not a guess. Cost: about 1 ns after the first call; the first call 5 to 500 µs [est.] (an SMBIOS read on Windows).
+What kind of machine this is, from the firmware chassis type, the ACPI power-management profile, the platform role, the model identifier, or a battery, first answer wins (the order per OS is in [`SOURCES.md`](./SOURCES.md)). On Linux, `CHASSIS=` in `/etc/machine-info` overrides the firmware, as systemd honours it. Inside a VM the chassis describes virtual hardware, so the answer is `Unknown` unless an administrator said otherwise: an honest unknown, not a guess. Cost: a few ns after the first call; the first call 70 to 160 µs (an SMBIOS read on Windows).
 
 Detection is advisory. Do not make security decisions on it.
 
@@ -1201,19 +1201,19 @@ pub struct Frequency { pub base: Option<Mhz>, pub max: Option<Mhz> }
 
 | Id | Item | Since | Cost |
 |---|---|---|---|
-| CPU-01 | `arch()` (const), `is_64bit()`, `is_32bit()` | 0.3 | 0; `is_64bit` about 1 ns (one check on 32-bit Windows, cached) |
-| CPU-02 | `logical()` | 0.3 | about 1 ns |
-| CPU-03 | `physical()` | 0.3 | about 1 ns; first call about 200 µs on 32 CPUs (Linux) [est.] |
-| CPU-04 | `available()` | 0.3 | Linux 3 to 10 µs, others 0.2 µs [est.] |
-| CPU-05 | `name()`, `raw_name()` | 0.3 | about 1 ns |
-| CPU-06 | `vendor()` | 0.3 | about 1 ns |
-| CPU-07 | `packages()` | 0.4 | about 1 ns |
-| CPU-08 | `count()` | 0.4 | `available` and `online` are live |
-| CPU-09 | `online()` | 0.4 | 2 µs / 0.2 µs [est.] |
-| CPU-10 | `quota()` | 0.4 | 5 to 15 µs [est.] |
-| CPU-11 | `frequency()` | 0.4 | about 1 ns |
-| CPU-12 | `current_frequency()` | 0.4 | 2 µs per CPU (Linux) / 20 µs (Windows) [est.] |
-| CPU-13 | `native_arch()`, `is_translated()` | 0.5 | about 1 ns |
+| CPU-01 | `arch()` (const), `is_64bit()`, `is_32bit()` | 0.3 | 0; `is_64bit` a few ns (one check on 32-bit Windows, cached) |
+| CPU-02 | `logical()` | 0.3 | a few ns; first call Linux 13 to 35 µs, macOS 27 µs, Windows 2.5 µs |
+| CPU-03 | `physical()` | 0.3 | a few ns; first call Linux 33 to 78 µs, macOS 32 µs, Windows 6.8 µs |
+| CPU-04 | `available()` | 0.3 | Linux 12 to 19 µs, macOS 3.5 µs, Windows 600 ns |
+| CPU-05 | `name()`, `raw_name()` | 0.3 | a few ns; first call Linux 41 to 48 µs, macOS 82 µs, Windows 25 µs |
+| CPU-06 | `vendor()` | 0.3 | a few ns |
+| CPU-07 | `packages()` | 0.4 | a few ns; first call Linux 48 to 103 µs, macOS 46 µs, Windows 7.1 µs |
+| CPU-08 | `count()` | 0.4 | Linux 14 to 22 µs, macOS 5.6 µs, Windows 823 ns (`available` and `online` are live) |
+| CPU-09 | `online()` | 0.4 | Linux 2 to 3.3 µs, macOS 3.2 µs, Windows 196 ns |
+| CPU-10 | `quota()` | 0.4 | Linux 4.6 to 8.4 µs, macOS a few ns, Windows 171 ns |
+| CPU-11 | `frequency()` | 0.4 | a few ns; first call Linux 9 to 28 µs, macOS 28 µs, Windows 23 µs |
+| CPU-12 | `current_frequency()` | 0.4 | Linux 16 to 22 µs, macOS a few ns, Windows 350 ns; on Linux it grows with the CPUs |
+| CPU-13 | `native_arch()`, `is_translated()` | 0.5 | a few ns |
 
 **Three counts, three meanings.** `physical()` is cores; `logical()` is hardware threads, the right size for per-CPU arrays (it counts **present** CPUs, not the `possible` count VMs inflate); `available()` is what **this process** may use right now: the affinity mask, intersected with the cpuset, then limited by the cgroup CPU quota (`ceil(quota / period)`, at least 1), or on Windows the group affinity across every processor group and the job object's CPU rate. Size worker pools by `available()`. On Windows with more than 64 logical processors, every count spans all processor groups. `physical <= logical`, `available <= logical`, `available >= 1`, and `online >= 1` always hold.
 
@@ -1280,14 +1280,14 @@ pub struct Times {
 }
 ```
 
-| Id | Item | Tier | Cost [est.] |
+| Id | Item | Tier | Cost |
 |---|---|---|---|
 | CPU-20 | `usage()`, `used()`, `free()` | 1 | 100 ms of wall time; two readings |
 | CPU-21 | `usage_over(window)` | 1 | `window` of wall time |
-| CPU-22 | `Sampler::new`, `sample` | 2 | Linux 2 to 4 µs (the first line of `/proc/stat`), macOS 1 to 2 µs, Windows 0.3 µs |
-| CPU-23 | `sample_per_core`, `sample_per_core_into` | 2 / 3 | Linux 10 to 60 µs (scales with CPUs), macOS 5 µs, Windows 5 to 20 µs |
+| CPU-22 | `Sampler::new`, `sample` | 2 | Linux 6.3 to 6.4 µs, macOS 51 µs, Windows 4.9 µs |
+| CPU-23 | `sample_per_core`, `sample_per_core_into` | 2 / 3 | Linux 6.7 to 7.1 µs, macOS 61 µs, Windows 9.8 µs on 4 CPUs |
 | CPU-24 | `Usage` fields | 2 | 0 |
-| CPU-25 | `times()` | 3 | one reading |
+| CPU-25 | `times()` | 3 | Linux 6.3 µs, macOS 45 µs, Windows 4.8 µs |
 
 CPU usage is the share of non-idle time **between two readings** of the OS's cumulative counters; one reading only gives the average since boot. `usage()` takes both readings itself and blocks for 100 ms, which its name and documentation say. A service that reports usage periodically keeps a `Sampler` instead: it never sleeps, each `sample()` measures the time since the previous one, and two samplers never disturb each other (there is no hidden global baseline).
 
@@ -1341,11 +1341,11 @@ impl fmt::Display for Load;          // "2.15 1.98 1.70"
 
 Load differs from `cpu::used()`. Usage says how busy the CPUs were; load says how many programs wanted them, so it shows a queue that a 100% usage figure cannot. Benchmarks record it to show the machine was quiet before a run. On Linux it also counts programs waiting on disk (uninterruptible I/O), so a high load with low CPU usage points at storage.
 
-| OS | Source | Cost [est.] |
+| OS | Source | Cost |
 |---|---|---|
-| Linux | `/proc/loadavg` | 2 µs |
-| macOS | `getloadavg` | 0.3 µs |
-| Windows | none: Windows keeps no load average, so the answer is `Ok(None)`; nothing is simulated | 0 |
+| Linux | `/proc/loadavg` | 1.6 to 2.7 µs |
+| macOS | `getloadavg` | 1.7 µs |
+| Windows | none: Windows keeps no load average, so the answer is `Ok(None)`; nothing is simulated | a few ns |
 
 Inside a container the load is the host's (the kernel keeps one per machine); with LXCFS it is the container's.
 
@@ -1372,7 +1372,7 @@ pub mod cpu {
 }
 ```
 
-How much runnable work waited for a CPU over the last 10, 60, and 300 seconds ([`Pressure`](#pressure)). It is the direct form of what the load average approximates: load counts programs, pressure measures the time they lost. Linux: the cgroup's `cpu.pressure`, or `/proc/pressure/cpu`. macOS and Windows have no stall measure: `Ok(None)`. Cost: 2 to 5 µs [est.].
+How much runnable work waited for a CPU over the last 10, 60, and 300 seconds ([`Pressure`](#pressure)). It is the direct form of what the load average approximates: load counts programs, pressure measures the time they lost. Linux: the cgroup's `cpu.pressure`, or `/proc/pressure/cpu`. macOS and Windows have no stall measure: `Ok(None)`. Cost: Linux 2.8 to 4.5 µs.
 
 ### Features
 
@@ -1475,7 +1475,7 @@ pub enum CacheKind { Data, Instruction, Unified }
 pub struct NumaNode { pub id: u32, pub cpus: Vec<u32>, pub memory: Option<Bytes> }
 ```
 
-Static facts read on first use: about 1 ns afterwards; the first call reads up to a few hundred small files on large Linux hosts (1 to 5 ms on a 256-CPU machine [est.]), which is why they are separate from `cpu::name()`. CPU hot-plug after the first call is not reflected; `cpu::online()` is the live count. Lists are sorted by id. On Linux a core's id is its lowest logical CPU. macOS reports one NUMA node with every CPU, and its logical CPU numbers are positions, efficiency cores first (the OS offers no CPU-to-core mapping). Windows gives a NUMA node's memory on a one-node machine and `None` on several: it offers free memory per node, not attached memory.
+Static facts read on first use: a few ns afterwards; on Linux the first call reads a few dozen small files per CPU (1.4 to 2.4 ms on 4 CPUs, and it grows with their number; 24 µs on Windows, 120 µs on macOS), which is why they are separate from `cpu::name()`. CPU hot-plug after the first call is not reflected; `cpu::online()` is the live count. Lists are sorted by id. On Linux a core's id is its lowest logical CPU. macOS reports one NUMA node with every CPU, and its logical CPU numbers are positions, efficiency cores first (the OS offers no CPU-to-core mapping). Windows gives a NUMA node's memory on a one-node machine and `None` on several: it offers free memory per node, not attached memory.
 
 ```rust
 use sys_lib as sys;
@@ -1541,17 +1541,17 @@ pub struct Swap { pub total: Bytes, pub used: Bytes, pub free: Bytes }
 
 ```
 
-| Id | Item | Since | Cost per call [est.] |
+| Id | Item | Since | Cost |
 |---|---|---|---|
-| MEM-01 | `total()` | 0.4 | Linux 2 to 4 µs bare, 6 to 15 µs in a cgroup; macOS 0.5 µs; Windows about 5 µs (measured, with the job-object query) |
-| MEM-02 | `used()`, `free()` | 0.4 | same |
-| MEM-03 | `used_percent()`, `free_percent()` | 0.4 | same |
-| MEM-04 | `snapshot()` | 0.4 | the same reads, every value |
-| MEM-05 | `host_total()`, `host_free()` | 0.4 | Linux 2 to 4 µs |
-| MEM-06 | `limit()` | 0.4 | Linux 4 to 10 µs; Windows 1 µs; macOS 0 (`None`) |
-| MEM-07 | `swap()` | 0.4 | Linux 2 to 4 µs; macOS 0.5 µs; Windows 2 µs |
-| MEM-08 | `page_size()` | 0.4 | about 1 ns |
-| MEM-09 | `pressure()` | 0.4 | Linux 2 µs (`None` on kernels without PSI); macOS 0.5 µs; Windows 1 µs |
+| MEM-01 | `total()` | 0.4 | Linux 10 to 14 µs, macOS 18 ns, Windows 533 ns |
+| MEM-02 | `used()`, `free()` | 0.4 | Linux 10 to 14 µs, macOS 2.9 µs, Windows 543 ns |
+| MEM-03 | `used_percent()`, `free_percent()` | 0.4 | Linux 10 to 14 µs, macOS 2.7 µs, Windows 541 ns |
+| MEM-04 | `snapshot()` | 0.4 | Linux 10 to 14 µs, macOS 3.2 µs, Windows 545 ns |
+| MEM-05 | `host_total()`, `host_free()` | 0.4 | Linux 5.4 to 6.1 µs, macOS 2.6 µs, Windows 329 ns |
+| MEM-06 | `limit()` | 0.4 | Linux 10 to 14 µs, macOS 27 ns, Windows 532 ns |
+| MEM-07 | `swap()` | 0.4 | Linux 5.5 to 6.2 µs, macOS 1.7 µs, Windows 336 ns |
+| MEM-08 | `page_size()` | 0.4 | a few ns |
+| MEM-09 | `pressure()` | 0.4 | Linux 2.8 to 4.5 µs, macOS 4.5 µs, Windows 873 ns |
 
 **Container-aware by default.** Inside a container or a systemd unit with a memory limit, `total()` is the limit: what this process can use and what the OOM killer enforces. sysinfo and psutil report the host instead; sys-lib gives the host through `host_total()`. The limit is the smallest `memory.max` over the cgroup and its ancestors (cgroup v2), `hierarchical_memory_limit` (cgroup v1), or the job object's process or job memory limit (Windows). "Used" inside a limit is the cgroup's working set: current usage minus inactive file pages, the definition the kubelet uses for eviction. With LXCFS the limit is not applied twice. The limit can change while a process runs (Kubernetes in-place resize, VM ballooning), so `total()` is a live reading.
 
@@ -1611,7 +1611,7 @@ pub struct MemoryEvents {
 pub enum EventScope { Cgroup, #[default] Host }   // derives Default
 ```
 
-Whether this container (or machine) has been running out of memory: a watchdog compares two readings and sheds load or restarts before the next OOM kill. Linux: cgroup v2 `memory.events`, cgroup v1 `memory.oom_control` (`oom_kill`), and outside a cgroup `/proc/vmstat` `oom_kill` (kernel 4.13 and later; `max` and `high` are then 0). macOS and Windows keep no such counters: `Ok(None)`. Cost: 3 µs [est.].
+Whether this container (or machine) has been running out of memory: a watchdog compares two readings and sheds load or restarts before the next OOM kill. Linux: cgroup v2 `memory.events`, cgroup v1 `memory.oom_control` (`oom_kill`), and outside a cgroup `/proc/vmstat` `oom_kill` (kernel 4.13 and later; `max` and `high` are then 0). macOS and Windows keep no such counters: `Ok(None)`. Cost: Linux 2.2 to 3.8 µs.
 
 ### Swap and paging activity
 
@@ -1636,7 +1636,7 @@ pub struct Activity {
 }
 ```
 
-Whether the machine is thrashing: steady swap-out with major faults means memory is too small for the work, which no memory total can show. Linux: `/proc/vmstat` (`pswpin`, `pswpout`, `pgmajfault`, in pages). macOS: `vm_statistics64` (`swapins`, `swapouts`, `pageins`). Windows: `NtQuerySystemInformation(SystemPerformanceInformation)`, the counters behind Pages Input/sec, Pages Output/sec, and Page Reads/sec; Windows counts reads from paging files and mapped files together, so loading a program counts as swap in (D-130). Cost: 2 to 5 µs per sample [est.].
+Whether the machine is thrashing: steady swap-out with major faults means memory is too small for the work, which no memory total can show. Linux: `/proc/vmstat` (`pswpin`, `pswpout`, `pgmajfault`, in pages). macOS: `vm_statistics64` (`swapins`, `swapouts`, `pageins`). Windows: `NtQuerySystemInformation(SystemPerformanceInformation)`, the counters behind Pages Input/sec, Pages Output/sec, and Page Reads/sec; Windows counts reads from paging files and mapped files together, so loading a program counts as swap in (D-130). Cost per sample: Linux 12 to 14 µs, macOS 3 µs, Windows 176 ns.
 
 ### Huge pages
 
@@ -1741,13 +1741,13 @@ pub struct ListOptions {
 impl Default for ListOptions;
 ```
 
-| Id | Item | Since | Cost [est.] |
+| Id | Item | Since | Cost |
 |---|---|---|---|
-| DSK-01 | `space(path)` | 0.4 | 1 to 3 µs; no allocation |
-| DSK-02 | `list()` | 0.4 | Linux 20 µs + 3 µs per mount; Windows 50 to 500 µs |
+| DSK-01 | `space(path)` | 0.4 | Linux 388 to 527 ns, macOS 2.4 µs, Windows 6.1 µs; no allocation |
+| DSK-02 | `list()` | 0.4 | Linux 32 to 50 µs, macOS 307 µs, Windows 77 µs; it grows with the mounts |
 | DSK-03 | `list_with(options)` | 0.4 | as `list()` |
-| DSK-04 | `DiskKind` SSD/HDD | 0.5 | 2 to 10 µs per disk |
-| DSK-05 | `of(path)` | 0.5 | Linux 20 µs + 3 µs per mount; Windows 110 to 200 µs (measured) |
+| DSK-04 | `DiskKind` SSD/HDD | 0.5 | part of `list()` and `of()` |
+| DSK-05 | `of(path)` | 0.5 | Linux 17 to 23 µs, macOS 286 µs, Windows 165 µs |
 
 `list()` never blocks on a dead network mount: network filesystems are skipped unless `include_network` is set, and Windows volume calls run with critical-error dialogs disabled, so an empty card reader never pops up "insert a disk" (threat T8). Mount points appear once per filesystem (deduplicated by device number); escaped characters in Linux mount points (`\040` and friends) are decoded. Inside a container, `list()` shows the container's mounts (the overlay root, volumes): that is correct for the process, and the host's disks are neither visible nor guessed. `space(path)` blocks if the caller points it at a dead network mount; that is the caller's choice and documented. More mounts than `max_mounts` is `TooLarge`, checked before allocation. The list is sorted by mount point.
 
@@ -1817,10 +1817,10 @@ pub struct DeviceIo { pub device: String, pub io: DiskIo }       // "nvme0n1", "
 pub struct IoCounters { pub device: String, pub totals: IoTotals }
 ```
 
-| Id | Item | Tier | Cost [est.] |
+| Id | Item | Tier | Cost |
 |---|---|---|---|
-| DSK-06 | `io()`, `io_over()`, `io_totals()`, `io_counters()`, `IoSampler` | 1 / 2 | Linux 10 to 30 µs (`/proc/diskstats`, one read); macOS 50 to 200 µs (IOKit); Windows 20 µs per disk |
-| DSK-07 | `pressure()` | 1 | Linux 2 to 5 µs |
+| DSK-06 | `io()`, `io_over()`, `io_totals()`, `io_counters()`, `IoSampler` | 1 / 2 | Linux 13 to 15 µs, macOS 104 µs, Windows 10 µs |
+| DSK-07 | `pressure()` | 1 | Linux 2.9 to 4.5 µs, macOS a few ns, Windows a few ns |
 
 How hard the disks are working right now: read and write speed, operations per second, how busy each disk is, and how long each operation takes. Like network traffic, a rate needs two readings: `io()` blocks for one second; a monitor keeps an `IoSampler`. Only physical disks are counted (partitions, device-mapper and RAID members, loop, RAM, and zram devices are left out), so nothing is counted twice.
 
@@ -1893,12 +1893,12 @@ impl fmt::Display for IpNet;   // "192.168.1.20/24"
 
 ```
 
-| Id | Item | Since | Cost [est.] |
+| Id | Item | Since | Cost |
 |---|---|---|---|
-| NET-01 | `interfaces()` | 0.4 | Linux 30 to 150 µs, macOS 20 to 80 µs, Windows about 16 ms (measured, `GetAdaptersAddresses` and `GetIfTable2`) |
+| NET-01 | `interfaces()` | 0.4 | Linux 48 to 595 µs, macOS 157 µs, Windows 821 µs; it grows with the adapters (2.7 ms and more on a Windows desktop) |
 | NET-02 | `Mac`, `MacKind` | 0.4 | 0 |
-| NET-03 | `addresses()` | 0.4 | Linux 10 to 30 µs |
-| NET-06 | `primary()` | 0.5 | 10 to 50 µs |
+| NET-03 | `addresses()` | 0.4 | Linux 13 to 20 µs, macOS 36 µs, Windows 462 µs |
+| NET-06 | `primary()` | 0.5 | Linux 56 to 656 µs, macOS 201 µs, Windows 812 µs |
 
 **Permanent or random MAC.** Phones, Apple devices, Windows, and NetworkManager randomize Wi-Fi addresses. `MacKind::Random` marks them: on Linux from the kernel's `addr_assign_type`, elsewhere from the locally administered bit. A MAC address is an identifier: for device identity use [`device`](#device-device-identity), never a raw MAC.
 
@@ -1966,9 +1966,9 @@ pub struct Counters {
 }
 ```
 
-| Id | Item | Tier | Cost [est.] |
+| Id | Item | Tier | Cost |
 |---|---|---|---|
-| NET-04 | `totals()`, `counters()` | 1 / 2 | Linux 5 to 20 µs (`/proc/net/dev`, one read), macOS 10 µs, Windows 10 to 80 ms (`GetIfTable2`, measured) |
+| NET-04 | `totals()`, `counters()` | 1 / 2 | Linux 5 to 8.1 µs, macOS 84 µs, Windows 277 µs; it grows with the adapters |
 | NET-05 | `Sampler` | 2 | as `totals()`; `sample()` allocates nothing |
 | NET-08 | `traffic()`, `traffic_over()` | 1 | 1 s of wall time (the window); two readings |
 
@@ -2025,11 +2025,11 @@ pub struct Connections {
 
 How many network connections the machine has open, as counts. Only counts: sys-lib never lists connections, addresses, ports, or which program owns them (that is other people's data and a different tool). A value an OS does not report is `None`.
 
-| OS | Source | Cost [est.] |
+| OS | Source | Cost |
 |---|---|---|
-| Linux | `/proc/net/snmp` (`CurrEstab`), `/proc/net/sockstat` and `sockstat6` (`inuse`, `tw`) | 5 to 10 µs |
-| macOS | `net.inet.tcp.pcbcount`, `net.inet.udp.pcbcount` (the active PCB counts: total and UDP; established and time-wait are `None`) | 1 µs |
-| Windows | `GetTcpStatisticsEx` (`dwCurrEstab`, `dwNumConns`) for IPv4 and IPv6, `GetUdpStatisticsEx` (`dwNumAddrs`); time-wait is `None` | 5 µs |
+| Linux | `/proc/net/snmp` (`CurrEstab`), `/proc/net/sockstat` and `sockstat6` (`inuse`, `tw`) | 22 to 35 µs |
+| macOS | `net.inet.tcp.pcbcount`, `net.inet.udp.pcbcount` (the active PCB counts: total and UDP; established and time-wait are `None`) | 6.6 µs |
+| Windows | `GetTcpStatisticsEx` (`dwCurrEstab`, `dwNumConns`) for IPv4 and IPv6, `GetUdpStatisticsEx` (`dwNumAddrs`); time-wait is `None` | 5.9 µs |
 
 Inside a container the counts are the container's network namespace.
 
@@ -2119,14 +2119,14 @@ pub struct Locale { pub tag: &'static str, pub raw: &'static str }   // "en-US",
 pub struct Model { pub vendor: Option<&'static str>, pub name: &'static str, pub family: Option<&'static str> }
 ```
 
-| Id | Item | Since | Cost [est.] |
+| Id | Item | Since | Cost |
 |---|---|---|---|
-| HST-01 | `name()` | 0.3 | 2 µs / 0.5 µs / 100 µs once (a new Windows name takes effect at restart), then 0.1 µs |
-| HST-02 | `uptime()` | 0.4 | 0.05 to 2 µs |
-| HST-03 | `boot_time()` | 0.4 | 2 to 4 µs / 0.5 µs / 0.1 µs |
-| HST-05 | `timezone()` | 0.5 | 5 to 15 µs |
-| HST-06 | `locale()` | 0.5 | about 1 ns after the first call |
-| HST-07 | `model()` | 0.5 | about 1 ns after the first call |
+| HST-01 | `name()` | 0.3 | Linux 1.7 to 2.7 µs, macOS 3.4 µs, Windows 28 ns |
+| HST-02 | `uptime()` | 0.4 | Linux 24 to 34 ns, macOS 59 ns, Windows a few ns |
+| HST-03 | `boot_time()` | 0.4 | Linux 6.1 to 7.2 µs, macOS 3.5 µs, Windows a few ns |
+| HST-05 | `timezone()` | 0.5 | Linux 667 to 938 ns, macOS 7.4 µs, Windows 245 ns |
+| HST-06 | `locale()` | 0.5 | a few ns; first call Linux 3.9 to 8 µs, macOS 49 µs, Windows 40 µs |
+| HST-07 | `model()` | 0.5 | a few ns; first call Linux 35 to 86 µs, macOS 491 µs, Windows 26 µs |
 
 - `name()` is live: DHCP and `hostnamectl` change it while processes run. A name that is not UTF-8 is converted lossily; longer than 255 bytes is truncated.
 - `uptime()` is monotonic and counts time suspended; `boot_time()` is the boot instant, the same on every call (it moves only when the wall clock is stepped).
@@ -2172,7 +2172,7 @@ How many processes and threads the machine runs and how many files are open acro
 | macOS | `proc_listallpids` with a buffer | `processor_set_statistics` thread count; running `None` | `kern.num_files`, `kern.maxfiles` |
 | Windows | `GetPerformanceInfo` `ProcessCount` | `ThreadCount`; running `None` | `HandleCount` (handles), max `None` |
 
-Cost: Linux 20 to 200 µs (scales with processes; bounded at 4 million entries), macOS and Windows 2 to 10 µs [est.].
+Cost: Linux 44 to 47 µs, macOS 18 µs, Windows 6.9 µs, on runners with few processes; it scales with their number (200 µs on a Windows desktop) and is bounded at 4 million entries on Linux.
 
 ### Firmware and motherboard
 
@@ -2294,9 +2294,9 @@ pub enum Strength { Strong, Weak }
 
 | Id | Item | Cost |
 |---|---|---|
-| VRT-01 | `detect()` | about 1 ns; the first call 20 to 200 µs [est.] |
-| VRT-02 | `is_vm`, `is_container`, `is_wsl`, `is_kubernetes` | about 1 ns |
-| VRT-03 | `hypervisor()`, `container()` | about 1 ns |
+| VRT-01 | `detect()` | a few ns; first call Linux 80 to 159 µs, macOS 88 µs, Windows 52 µs |
+| VRT-02 | `is_vm`, `is_container`, `is_wsl`, `is_kubernetes` | a few ns |
+| VRT-03 | `hypervisor()`, `container()` | a few ns |
 | VRT-04 | `evidence` | 0 |
 
 Layered checks (CPUID hypervisor leaves, DMI strings, hypervisor files, container marker files and cgroup names, the kubelet's mounts and the overlay root's layers, the overlay root, the Kubernetes service account, WSL's kernel release) with every check that fired named in `evidence` (constant strings, never raw values). A Windows **host** with Hyper-V, WSL 2, or virtualization-based security enabled sees "Microsoft Hv" in CPUID too; with the root-partition privilege it is not reported as a VM (checked on such a host). Under Rosetta 2 CPUID is not read: translation is not virtualization. Inside WSL 2 both `is_vm()` and `is_wsl()` are true. A container inside a VM sets both `container` and `hypervisor`. Evidence from environment variables (`KUBERNETES_SERVICE_HOST`) is `Weak`: any process can set it.
@@ -2345,11 +2345,11 @@ pub struct Battery {
 pub enum BatteryState { Charging, Discharging, Full, NotCharging, Unknown }
 ```
 
-| Id | Item | Cost [est.] |
+| Id | Item | Cost |
 |---|---|---|
-| PWR-01 | `has_battery()` | about 1 ns after the first call |
-| PWR-02 | `battery()` | 10 to 40 µs / 50 to 200 µs / 0.3 µs |
-| PWR-03 | `on_ac()` | 5 to 20 µs / 20 µs / 0.3 µs |
+| PWR-01 | `has_battery()` | a few ns; first call Linux 8.3 to 30 µs, macOS 720 µs, Windows 2.6 µs |
+| PWR-02 | `battery()` | Linux 2.6 to 4.8 µs, macOS 135 µs, Windows 95 ns, measured on machines with no battery |
+| PWR-03 | `on_ac()` | Linux 1.5 to 2.8 µs, macOS 377 µs, Windows 91 ns |
 
 The system battery only: wireless mice, keyboards, and headsets report batteries too and are excluded. Several internal batteries are combined by energy (the sum of energy now over the sum of energy when full), not by averaging percentages. A desktop without power information gives `on_ac() == Ok(None)`, not a guess; a Mac desktop says `Some(true)`, because IOKit reports mains power there. Windows reports one combined entry and no health or cycle count through `GetSystemPowerStatus` (`None`); each pack on its own is not verified. Android: best effort through the Linux path (SELinux often denies it: `PermissionDenied`). iOS: `Unsupported`.
 
@@ -2506,7 +2506,7 @@ A start-up check of the operating-system settings that decide whether a server p
 | data directory space and kind | `disk::space`, `DiskKind` | same | same | SSD; at least 15% free |
 | container limits | `mem::limit()`, `cpu::quota()` | | job object | reported (Pass with the values) |
 
-Each check runs only where it applies; elsewhere it is left out (not reported as passing). A value sys-lib cannot read is `Unknown` with the reason, never a guess. A check fails only where the setting loses data or breaks under load: memory overcommit mode 1 for a database, an open-file limit under 1 024 for a server, a data directory on a network filesystem for a database, or under 5% free; everything else warns (D-064). FreeBSD reads `kern.maxfiles`, `kern.maxfilesperproc`, `kern.ipc.soacceptqueue`, the port range, and the timecounter. Cost: under 2 ms on Linux; 10 to 30 ms on Windows, where the power plan, volume, and registry calls dominate (measured on a loaded machine).
+Each check runs only where it applies; elsewhere it is left out (not reported as passing). A value sys-lib cannot read is `Unknown` with the reason, never a guess. A check fails only where the setting loses data or breaks under load: memory overcommit mode 1 for a database, an open-file limit under 1 024 for a server, a data directory on a network filesystem for a database, or under 5% free; everything else warns (D-064). FreeBSD reads `kern.maxfiles`, `kern.maxfilesperproc`, `kern.ipc.soacceptqueue`, the port range, and the timecounter. Cost: the first call Linux 1.5 to 2.6 ms, macOS 222 µs, Windows 825 µs; later calls 26 to 306 µs, and 10 to 30 ms on a loaded Windows machine, where the power plan, volume, and registry calls dominate.
 
 ```rust
 use sys_lib::readiness::{self, Profile};
@@ -2647,15 +2647,15 @@ impl FromStr for DeviceId;
 
 The id is a keyed BLAKE3 hash of **one** identifier the OS keeps (by default the OS installation id: `/etc/machine-id`, the Windows `MachineGuid`, or on macOS the platform UUID), keyed by a key derived from your application id. Two applications on the same machine get unrelated ids, and nobody can turn an id back into the machine id or the serial numbers behind it. The raw identifier is read into a fixed buffer, hashed, and wiped; it never appears in a return value, an error, `Debug`, `Display`, or a log. sys-lib does not cache the id; store it if you need it often.
 
-| Id | Item | Tier | Cost [est.] |
+| Id | Item | Tier | Cost |
 |---|---|---|---|
-| DEV-01 | `device::id(app)` | 1 | Linux 5 to 15 µs; macOS 50 to 200 µs (IOKit); Windows 20 to 50 µs (registry); the hash under 1 µs |
-| DEV-02 | `DeviceId` | 1 | `Display` about 40 ns |
-| DEV-03 | `device::report()` | 1 | every source probed once, 0.1 to 2 ms |
+| DEV-01 | `device::id(app)` | 1 | Linux 1.7 to 2.8 µs, macOS 4 µs, Windows 4.5 µs |
+| DEV-02 | `DeviceId` | 1 | no system call |
+| DEV-03 | `device::report()` | 1 | Linux 63 to 651 µs, macOS 199 µs, Windows 828 µs |
 | DEV-04 | `Builder` | 2 | as `id` |
-| DEV-05 | `device::fingerprint(app)`, `Fingerprint` | 2 | 0.2 to 3 ms (SMBIOS, interfaces) |
-| DEV-06 | `Fingerprint::compare` | 2 | under 1 µs |
-| DEV-07 | `to_bytes`, `from_bytes` | 2 | under 1 µs |
+| DEV-05 | `device::fingerprint(app)`, `Fingerprint` | 2 | Linux 63 to 634 µs, macOS 214 µs, Windows 808 µs |
+| DEV-06 | `Fingerprint::compare` | 2 | no system call |
+| DEV-07 | `to_bytes`, `from_bytes` | 2 | no system call |
 
 ```rust
 use sys_lib as sys;

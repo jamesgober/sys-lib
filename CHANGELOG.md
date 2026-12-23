@@ -16,6 +16,10 @@
 - Linux on Amazon EC2: `sensors::temperatures()` no longer lists the NVMe
   drives EC2 provides. They have no sensor: instance storage was reported at
   -0.15 °C, and could hold every call for half a second or more.
+- `docs/API.md` gave estimated costs for most functions, some of them far off
+  (`disk::space()` on Windows, the first `cpu::topology()` on Linux). They are
+  now measured, and `docs/PERFORMANCE.md` lists every reading per runner. The
+  `costs` program in `bench/` prints that table.
 
 ---
 
