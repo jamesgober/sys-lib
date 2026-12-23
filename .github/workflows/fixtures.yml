@@ -10,7 +10,7 @@ on:
       job:
         description: Which fixtures to capture
         type: choice
-        options: [containers, distros, cgroup1, cgroup1-swap, sandboxes]
+        options: [containers, distros, cgroup1, cgroup1-swap, sandboxes, sensors]
         default: containers
 
 env:
@@ -108,3 +108,29 @@ jobs:
           path: out/
           include-hidden-files: true
           retention-days: 7
+
+  # Captures nothing: which sensor file is slow to answer, on the runner's
+  # own hardware.
+  sensors:
+    name: Sensor files, one by one
+    if: inputs.job == 'sensors'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Time each file twice
+        shell: bash
+        run: |
+          uname -r; grep -m1 'model name' /proc/cpuinfo
+          for round in 1 2; do
+            echo "round $round"
+            for d in /sys/class/hwmon/hwmon*; do
+              echo "== $d $(cat "$d/name") $(readlink -f "$d")"
+              for f in "$d"/temp*; do
+                [ -r "$f" ] || continue
+                a=$(date +%s%N); v=$(cat "$f" 2>&1); b=$(date +%s%N)
+                echo "$(( (b - a) / 1000 )) us ${f##*/} = $v"
+              done
+            done
+          done
+          ls /sys/class/thermal || true
+          cat /sys/class/nvme/nvme*/model || true
