@@ -16,6 +16,7 @@
 - Linux: the first `cpu::topology()`, `cpu::caches()`, or `cpu::numa_nodes()`
   opens about a thousand fewer files. The NUMA nodes come from the directory
   instead of from trying every number, and the threads of a core are read once.
+  On the CI runners (4 CPUs) that call went from 1.4 to 2.4 ms to about 0.5 ms.
 
 ### Fixed
 

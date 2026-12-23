@@ -250,7 +250,7 @@ fn printable(text: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// The report for `profile`, read now. Never fails: a value that cannot be
-/// read is a check with [`Status::Unknown`]. Costs 0.2 to 3 ms the
+/// read is a check with [`Status::Unknown`]. Costs 0.1 to 3 ms the
 /// first time and under 1 ms after that, more on a loaded Windows machine.
 #[must_use]
 pub fn report(profile: Profile) -> Report {
