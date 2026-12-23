@@ -56,7 +56,7 @@ use crate::{process::Limit, sys::FsKind};
 // ---------------------------------------------------------------------------
 
 /// `Unsupported` on this platform (iOS lacks libproc, IOKit, and `getfsstat`;
-/// no Apple platform gives memory modules).
+/// Apple silicon has no SMBIOS table, so no memory modules).
 fn unsupported(what: &'static str) -> Error {
     Error::Unsupported {
         what,

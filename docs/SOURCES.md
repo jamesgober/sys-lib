@@ -258,7 +258,7 @@ Interface names from the OS are validated before they are used in a `/sys` path:
 | `mem::events()` | cgroup v2 `memory.events` (`oom_kill`, `oom`, `max`, `high`); v1 `memory.oom_control` (`oom_kill`); else `/proc/vmstat` `oom_kill` | `Ok(None)` | `Ok(None)` |
 | `mem::activity()`, `mem::Sampler` | `/proc/vmstat` `pswpin`, `pswpout`, `pgmajfault` (pages) | `vm_statistics64` `swapins`, `swapouts`, `pageins` | `NtQuerySystemInformation(SystemPerformanceInformation)`: `PageReadCount`, `DirtyPagesWriteCount` (pages), `PageReadIoCount` (D-130) |
 | `mem::huge_pages()` | `/proc/meminfo` `HugePages_Total`, `_Free`, `_Rsvd`, `Hugepagesize`; `/sys/kernel/mm/transparent_hugepage/enabled` | `Ok(None)` | `GetLargePageMinimum` |
-| `mem::modules()` | SMBIOS type 17 from `/sys/firmware/dmi/tables/DMI` (mode 0400: root only) | `Unsupported` (D-059) | SMBIOS type 17 from `GetSystemFirmwareTable('RSMB')` |
+| `mem::modules()` | SMBIOS type 17 from `/sys/firmware/dmi/tables/DMI` (mode 0400: root only) | Intel: SMBIOS type 17 from the `SMBIOS` property of `AppleSMBIOS` (D-135); Apple silicon: `Unsupported` | SMBIOS type 17 from `GetSystemFirmwareTable('RSMB')` |
 
 PSI files need kernel 4.20 or later; without them the readings are `Ok(None)`. cgroup v1 has no per-cgroup pressure, so the host's is used.
 
@@ -275,7 +275,7 @@ PSI files need kernel 4.20 or later; without them the readings are `Ok(None)`. c
 |---|---|---|---|
 | `host::processes()` | numeric entries of `/proc` (counted with `readdir`, never opened); `/proc/loadavg` field 4; `procs_running` in `/proc/stat` | `proc_listallpids` with a buffer (a null buffer gives an estimate); threads from `processor_set_statistics(PROCESSOR_SET_LOAD_INFO)` (`kern.num_threads` is the limit, not the count) | `GetPerformanceInfo` `ProcessCount`, `ThreadCount` |
 | `host::open_files()` | `/proc/sys/fs/file-nr` | `kern.num_files`, `kern.maxfiles` | `GetPerformanceInfo` `HandleCount` |
-| `host::firmware()` | `/sys/class/dmi/id/bios_{vendor,version,date}` (0444); `/sys/firmware/efi` for UEFI | Apple silicon: `system-firmware-version` in the IORegistry, without its `iBoot-` or `mBoot-` prefix; Intel: version `None`, no source confirmed (D-059) | SMBIOS type 0; `GetFirmwareType` |
+| `host::firmware()` | `/sys/class/dmi/id/bios_{vendor,version,date}` (0444); `/sys/firmware/efi` for UEFI | Apple silicon: `system-firmware-version` in the IORegistry, without its `iBoot-` or `mBoot-` prefix; Intel: SMBIOS type 0 from `AppleSMBIOS` (D-135) | SMBIOS type 0; `GetFirmwareType` |
 | `host::board()` | `/sys/class/dmi/id/board_{vendor,name,version}` (0444) | `IOPlatformExpertDevice` `board-id` (Intel) | SMBIOS type 2 |
 | `host::clock_sync()` | `adjtimex` with no mode bits (read only): return value `TIME_ERROR`, `STA_UNSYNC` | `ntp_adjtime` (read only); a set `STA_UNSYNC` proves nothing here, so it is `Ok(None)` | `Ok(None)`: `GetSystemTimeAdjustmentPrecise` reports adjustment disabled on a healthy machine and `w32tm` needs the service (D-054) |
 | `host::sessions()` | `/run/utmp`, else `/var/run/utmp`, read as a file (D-056) | `getutxent` | `WTSEnumerateSessionsW`, `WTSQuerySessionInformationW` (wtsapi32, loaded at run time) |

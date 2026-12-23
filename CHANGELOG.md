@@ -43,7 +43,7 @@ few are faster, and the size budget is measured instead of estimated.
 - `cpu::physical()` no longer counts the packages on its first call.
 - `cpu::has()`, `cpu::features()`, `Features::contains()`, `cpu::logical()`,
   and `cpu::physical()` can be inlined into the caller, so a feature check or
-  a cached count costs well under a nanosecond.
+  a cached count costs about a nanosecond or less.
 - The footprint requirement is now a budget the release benchmarks enforce:
   every module adds at most 640 KiB to a stripped binary with default
   features (768 KiB with `device-id`); a clean release build over 10 seconds
@@ -51,7 +51,7 @@ few are faster, and the size budget is measured instead of estimated.
 
 ---
 
-## [0.9.1] - 2026-12-09
+## [0.9.1] - 2026-12-21
 
 Beta: the API is frozen until 2.0. From here a release only fixes and adds.
 
