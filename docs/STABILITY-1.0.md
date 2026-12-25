@@ -30,12 +30,12 @@ The exit conditions from `dev/ROADMAP.md`, with where each one stands.
 
 | Item | Status | Evidence |
 |---|---|---|
-| Every item in `docs/API.md` on Linux, macOS, Windows, and FreeBSD, or a documented `Unsupported` | to audit | `docs/PLATFORM-NOTES.md` lists every `Unsupported`; the audit walks `docs/API.md` against it |
-| Every FR and NFR has a named, passing test; every edge case E-1 to E-100; every threat T1 to T16 | every FR, NFR, and threat; all 100 edge cases (four short of a full test, listed below) | `tests/requirements.rs`, the tests named below |
+| Every item in `docs/API.md` on Linux, macOS, Windows, and FreeBSD, or a documented `Unsupported` | audited in 0.9.5 | every `Unsupported` in the code is in `docs/PLATFORM-NOTES.md` (D-144); `docs/API.md` checked against the public items (D-125) |
+| Every FR and NFR has a named, passing test; every edge case E-1 to E-100; every threat T1 to T16 | every FR, NFR, and threat; all 100 edge cases (two short of a full test, listed below) | `tests/requirements.rs`, the tests named below |
 | Every parser fuzzed 24 hours with no open finding; counting-allocator and 8-hour soak tests pass | done in 0.8.0 | `docs/SECURITY.md`, Long runs: 24 hours per target, no crash; soak with no growth on Linux, macOS, and Windows |
 | Benchmarks published; zero third-party runtime dependencies by default; `cargo deny` and `cargo audit` clean | done | `docs/PERFORMANCE.md`; CI job `Security (audit + deny)` |
 | `unsafe` only in `src/sys/`, every block documented, layout assertions on every target, Miri clean on the parsers; no subprocess | done | `#![deny(unsafe_code)]` at the root; CI jobs `Miri (parsers and units)`, `No subprocess at run time`, the layout oracles in every `Check (target)` job |
-| CI green on every platform and target, the container and FreeBSD jobs included; every document in `dev/PLAN.md` section 20 complete and matching the build | green on 0.9.0; documents to audit | CI on v0.9.0 |
+| CI green on every platform and target, the container and FreeBSD jobs included; every document in `dev/PLAN.md` section 20 complete and matching the build | green on 0.9.4; documents audited in 0.9.5 | CI on v0.9.4; every file, test, and link the documents name exists (D-144) |
 | A service's boot phase 0 and a database start-up run on every 0.9 environment | done in 0.9.0 | the `Integration` workflow; Windows 11 and WSL 2 by hand |
 | Full audit recorded here; API frozen until 2.0; MSRV raise is major; `sys-lib/device/v1` frozen | this file | |
 
@@ -43,7 +43,7 @@ The exit conditions from `dev/ROADMAP.md`, with where each one stands.
 
 Nothing here blocks the beta. Each item is either fixed before 1.0 or recorded here, with its reason, as a known limit of 1.x.
 
-**Readings below the speed bar.** The rows marked open in `docs/PERFORMANCE.md`, "Below the bar": Windows `os::name()` cold against os_info (0.8x), and the cold `cpu::logical()` and `cpu::physical()` on macOS (a few microseconds of first-call cost). The others below 1.2x have a recorded reason: the same system call as the competitor, or a competitor that does less.
+**Readings below the speed bar.** None is open: every row in `docs/PERFORMANCE.md`, "Below the bar", has its reason. The last two were Windows `os::name()` cold (D-143) and the cold CPU counts on macOS (D-142).
 
 **Footprint.** The NFR-13 estimates (300 KiB, 2 seconds) were replaced by a measured budget that the bench workflow enforces (D-128): at most 640 KiB with default features, 768 KiB with `device-id`, and a 10-second clean build, which only warns because build time varies on hosted runners. 0.9.2 measures 304 to 589 KiB, 337 to 686 KiB, and 3.1 to 9.2 seconds (one slow macOS Intel run took 16.8).
 
@@ -56,8 +56,7 @@ Nothing here blocks the beta. Each item is either fixed before 1.0 or recorded h
 
 **Edge cases short of a full test.**
 
-- E-38 is tested for the dialog mode and the drive kinds; a drive with no media and a locked BitLocker volume need hardware CI does not have.
-- E-45 and E-73 are tested for the anchor readings and the report; the last step, `device::id` returning `NoIdentifierSource`, reads the real machine.
+- E-38 is tested for the dialog mode, the drive kinds, and a real volume that does not answer (a partition with no filesystem, on a virtual disk the `Integration` workflow attaches); a locked BitLocker volume and an empty card reader need hardware CI does not have.
 - E-97: `PermissionDenied` names the reading and the sandbox, not the call that was refused. A `call` field would change the public error, so it waits for 2.0.
 
 **The bare-metal desktop fixture.** `ubuntu-24.04-desktop-amd` needs a Linux desktop on real hardware (DMI chassis, hwmon, cpufreq, a real battery). Those paths are tested with hand-built trees until it is captured with `tests/fixtures/capture.sh`.
@@ -157,7 +156,7 @@ Test names are unique; the file is given for tests outside `tests/requirements.r
 | E-35 | ZFS ARC on Linux appears as used memory in `MemAvailable` (the kernel does not count ... | `test_linux_mem_available_is_taken_as_the_kernel_gives_it` (src/linux/mem.rs) |
 | E-36 | an unreachable NFS mount | `test_attack_t8_network_mounts_are_never_listed_by_default` (src/linux/hostile.rs) |
 | E-37 | mountinfo escapes (`\040` space, `\011` tab, `\012` newline, `\134` backslash), bind ... | `test_mountinfo_unescape_octal` (src/parse/mountinfo.rs) |
-| E-38 | Windows | `test_disk_windows_no_dialogs_and_absent_media` (src/sys/windows/disk.rs) |
+| E-38 | Windows | `test_disk_windows_no_dialogs_and_absent_media` (src/sys/windows/disk.rs)<br>`test_disk_windows_silent_volume_is_listed_without_space` (src/sys/windows/disk.rs) |
 | E-39 | macOS APFS volumes sharing one container (System, Data, Preboot, VM) | `test_disk_apple_classify_by_type_and_flags` (src/sys/apple/disk.rs) |
 | E-40 | WSL 1 (`osrelease` contains `Microsoft`) versus WSL 2 (`microsoft-standard-WSL2`) | `test_virt_wsl2_fixture` (src/linux/virt.rs) |
 | E-41 | WSL 2 has no DMI | `test_device_no_dmi_is_unsupported` (src/linux/device.rs)<br>`test_hardware_wsl2_has_no_dmi` (src/linux/hardware.rs) |

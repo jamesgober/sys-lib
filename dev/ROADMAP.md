@@ -101,6 +101,7 @@ Exit: both integrations run on every listed environment; two weeks without an AP
 - [x] 0.9.2 (beta 2): the pre-1.0 pass, no API change. Windows paging (D-130) and the IPv6 primary interface (D-131); Intel Mac memory modules and firmware (D-135); faster macOS device id, memory, and counts (D-136 to D-138) and Linux reads (D-129); the cgroup v1 swap fixture (D-127); NFR-13 made a measured, enforced budget (D-128). What stays open, and the hardware each gap needs, is in `docs/STABILITY-1.0.md`.
 - [x] 0.9.3 (beta 3): no API change. E-98 tested in gVisor and Firecracker, with the CPU name fixed there (D-139); the documents 0.9.2 left behind corrected.
 - [x] 0.9.4 (beta 4): no API change. Every cost in `docs/API.md` measured on the six runners; the first Linux topology call down from 1.4 to 2.4 ms to about 0.5 ms (D-141); EC2's NVMe drives left out of the temperatures (D-140).
+- [x] 0.9.5 (beta 5): no API change. The last two readings marked open in `docs/PERFORMANCE.md` settled (D-142, D-143); E-38, E-45, and E-73 tested to their last step; the documents audited against the code (D-144).
 - [ ] Release candidates `1.0.0-rc.N` as needed, once two weeks pass without an API change.
 
 ## v1.0.0 - Stable
