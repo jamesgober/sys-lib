@@ -93,7 +93,7 @@ SMBIOS chassis types (SMBIOS 3.5.0, 7.4.1, as systemd maps them, plus servers): 
 
 | Reading | Linux | macOS | Windows |
 |---|---|---|---|
-| `cpu::logical()` | CPUs in `/sys/devices/system/cpu/present` (not `possible`, which VMs inflate); fallback `sysconf(_SC_NPROCESSORS_CONF)` | `hw.logicalcpu_max` | `GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)` |
+| `cpu::logical()` | CPUs in `/sys/devices/system/cpu/present` (not `possible`, which VMs inflate); fallback `sysconf(_SC_NPROCESSORS_CONF)` | `hw.ncpu` by number (`CTL_HW`, `HW_NCPU`); fallback `hw.logicalcpu_max`, the same count | `GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)` |
 | `cpu::physical()` | unique `(physical_package_id, core_id)` pairs in `/sys/devices/system/cpu/cpu*/topology/` | `hw.physicalcpu_max` | `GetLogicalProcessorInformationEx(RelationProcessorCore)` entries |
 | `cpu::packages()` | unique `physical_package_id` | `hw.packages` | `RelationProcessorPackage` entries |
 | `cpu::available()` | `Cpus_allowed_list` in `/proc/self/status`, intersected with `cpuset.cpus.effective` (v2) or `cpuset.cpus` (v1), then the CPU quota (see [limits](#container-and-job-limits)) | `hw.activecpu` (no affinity API) | `GetProcessGroupAffinity` + per-group masks (Windows 11 and Server 2022 default to every group); job object CPU rate |

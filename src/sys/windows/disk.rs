@@ -877,6 +877,24 @@ mod tests {
         }
     }
 
+    /// E-38 on a real volume that does not answer: `SYS_LIB_SILENT_VOLUME`
+    /// names the drive of a partition with no filesystem (CI attaches a
+    /// virtual disk for it), which refuses the volume calls the way a locked
+    /// or empty one does.
+    #[test]
+    fn test_disk_windows_silent_volume_is_listed_without_space() {
+        let Some(drive) = std::env::var_os("SYS_LIB_SILENT_VOLUME") else {
+            return;
+        };
+        let all = disks(&ListOptions::default()).unwrap();
+        let d = all
+            .iter()
+            .find(|d| d.mount_point.as_os_str() == drive)
+            .unwrap_or_else(|| panic!("{} not in {all:?}", drive.display()));
+        assert_eq!(d.filesystem, "unknown");
+        assert!(d.space.is_none() && d.label.is_none(), "{d:?}");
+    }
+
     #[test]
     fn test_disk_windows_volume_devices_and_plain_roots() {
         assert_eq!(volume_device("C:"), units("\\\\.\\C:\0"));

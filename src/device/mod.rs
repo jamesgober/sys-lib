@@ -431,13 +431,18 @@ impl Builder {
     ///
     /// As [`id`].
     pub fn id(&self) -> Result<DeviceId> {
+        self.id_from(&read_anchor)
+    }
+
+    /// [`Builder::id`] with the identifiers `read` gives.
+    pub(crate) fn id_from(&self, read: &dyn Fn(Anchor, &mut Raw) -> Reading) -> Result<DeviceId> {
         let key = AppKey::new(&self.app, self.secret.as_ref())?;
-        if let Some(id) = id_on(&key, self.basis) {
+        if let Some(id) = id_on(&key, self.basis, read) {
             return Ok(id);
         }
         if self.fallback
             && self.basis != Basis::Install
-            && let Some(id) = id_on(&key, Basis::Install)
+            && let Some(id) = id_on(&key, Basis::Install, read)
         {
             return Ok(id);
         }
@@ -472,10 +477,14 @@ impl Drop for Builder {
 }
 
 /// The id on `basis`, from its first anchor that has a value.
-fn id_on(key: &AppKey, basis: Basis) -> Option<DeviceId> {
+fn id_on(
+    key: &AppKey,
+    basis: Basis,
+    read: &dyn Fn(Anchor, &mut Raw) -> Reading,
+) -> Option<DeviceId> {
     basis.anchors().iter().find_map(|&anchor| {
         let mut raw = Raw::new();
-        match read_anchor(anchor, &mut raw) {
+        match read(anchor, &mut raw) {
             Reading::Value(n) => Some(DeviceId::from_tag(&key.tag(
                 basis.tag(),
                 anchor,

@@ -49,7 +49,7 @@
 //!
 //! ## Status
 //!
-//! `0.9.4`, beta: the API is frozen until 2.0, with every requirement and its
+//! `0.9.5`, beta: the API is frozen until 2.0, with every requirement and its
 //! test in `docs/STABILITY-1.0.md`. A service's boot phase 0 and a database
 //! start-up run on it (`examples/boot.rs` and `examples/database.rs`) on Linux,
 //! macOS, Windows, FreeBSD, in a Docker container with limits, and in a

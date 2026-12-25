@@ -54,7 +54,7 @@ Each cell is sys-lib / the competitor (how many times faster sys-lib is; below 1
 |---|---|---|---|---|---|---|---|
 | `os::name()` | os_info get | 23.6 µs / 6.66 ms (282.2x) | 20.5 µs / 4.31 ms (210.3x) | 36 µs / 709 µs (19.7x) | 50.8 µs / 39 µs (0.8x) | 24.9 µs / 153 µs (6.1x) | 53.2 µs / 255 µs (4.8x) |
 | `os::name()` | sysinfo System::name | 23.6 µs / 11.4 µs (0.5x) | 20.5 µs / 7.6 µs (0.4x) | 36 µs / 22.2 µs (0.6x) | 50.8 µs / 2.3 µs (0.0x) | 24.9 µs / 3.6 µs (0.1x) | 53.2 µs / 7.5 µs (0.1x) |
-| `cpu::logical()` | num_cpus get | 19.2 µs / 77.3 µs (4.0x) | 23.5 µs / 38 µs (1.6x) | 26 µs / 103 µs (4.0x) | 5.7 µs / 4.1 µs (0.7x) | 10.5 µs / 1.2 µs (0.1x) | 24.9 µs / 2.3 µs (0.1x) |
+| `cpu::logical()` | num_cpus get | 19.2 µs / 77.3 µs (4.0x) | 23.5 µs / 38 µs (1.6x) | 26 µs / 103 µs (4.0x) | 5.7 µs / 4.1 µs (0.7x) | 5.1 µs / 2.4 µs (0.5x) | 8.3 µs / 2.1 µs (0.3x) |
 | `cpu::physical()` | num_cpus get_physical | 48 µs / 87.4 µs (1.8x) | 50.9 µs / 49.2 µs (1.0x) | 62.4 µs / 96.8 µs (1.6x) | 13 µs / 5.2 µs (0.4x) | 10.4 µs / 5.7 µs (0.5x) | 18.3 µs / 9.2 µs (0.5x) |
 | `mem::snapshot()` | sysinfo memory + cgroup_limits | 113 µs / 87.3 µs (0.8x) | 67.3 µs / 49.1 µs (0.7x) | 182 µs / 151 µs (0.8x) | 8.2 µs / 63.3 µs (7.7x) | 22.1 µs / 61.3 µs (2.8x) | 26.7 µs / 76.3 µs (2.9x) |
 | `device::id(app)` | machine-uid get + keyed blake3 | 15.5 µs / 13.8 µs (0.9x) | 13.8 µs / 7.7 µs (0.6x) | 23.7 µs / 24.5 µs (1.0x) | 64.3 µs / 58.6 µs (0.9x) | 28.3 µs / 28.6 µs (1.0x) | 94.2 µs / 92.5 µs (1.0x) |
@@ -92,7 +92,7 @@ What each function of [`API.md`](./API.md) costs: the first call in a fresh proc
 | `os::is_64bit()` | 28 µs / 5.8 ns | 29 µs / under 2 ns | 23 µs / 4.7 ns | 46 µs / 2.8 ns | 26 µs / under 2 ns | 56 µs / 3.3 ns |
 | `os::form_factor()` | 171 µs / 5.8 ns | 109 µs / under 2 ns | 100 µs / 4.7 ns | 88 µs / 2.8 ns | 35 µs / under 2 ns | 76 µs / 2.7 ns |
 | `cpu::name()` | 82 µs / 2.4 ns | 27 µs / under 2 ns | 53 µs / under 2 ns | 40 µs / 3.1 ns | 22 µs / 3.5 ns | 68 µs / 3.6 ns |
-| `cpu::logical()` | 21 µs / under 2 ns | 18 µs / 2.2 ns | 14 µs / under 2 ns | 3.7 µs / 2.6 ns | 10 µs / under 2 ns | 24 µs / 2.3 ns |
+| `cpu::logical()` | 21 µs / under 2 ns | 18 µs / 2.2 ns | 14 µs / under 2 ns | 3.7 µs / 2.6 ns | 4.5 µs / under 2 ns | 8.9 µs / under 2 ns |
 | `cpu::physical()` | 60 µs / under 2 ns | 47 µs / 2.2 ns | 37 µs / under 2 ns | 11 µs / 2.6 ns | 13 µs / 2.1 ns | 22 µs / under 2 ns |
 | `cpu::packages()` | 83 µs / 2.4 ns | 67 µs / under 2 ns | 54 µs / under 2 ns | 13 µs / 2.8 ns | 12 µs / under 2 ns | 32 µs / 2.9 ns |
 | `cpu::native_arch()` | 19 µs / 5.8 ns | 12 µs / under 2 ns | 13 µs / 4.7 ns | 2.3 µs / 3.1 ns | 13 µs / under 2 ns | 19 µs / 3.1 ns |
@@ -189,17 +189,17 @@ What each function of [`API.md`](./API.md) costs: the first call in a fresh proc
 
 ## Below the bar
 
-Every reading not at least 20% ahead, with the reason as far as it is known. Those marked **open** are carried into the pre-1.0 pass; none is final.
+Every reading not at least 20% ahead, with the reason as far as it is known. The pre-1.0 pass has been over every row; none is open.
 
 | Reading | Where | Result | Reason |
 |---|---|---|---|
 | `mem::snapshot()` warm | macOS | 1.1x, 1.4x (1.0x, 1.2x in another run) | Close to level: both read `host_statistics64` and `vm.swapusage`, now by number on both sides (0.7x and 0.8x in 0.8). No cheaper source gives the same values (D-137). |
 | `net::interfaces()` warm | Linux | 1.2x (x86-64), 1.7x (Arm64); the other way round in another run | The slower runner of the pair each time (D-129). sys-lib fills each interface's kind, speed, and MTU from sysfs, which sysinfo does not report, so the data is not equal; in Docker it is 2.0x ahead. |
 | `device::id(app)` warm and cold | every platform | 1.0x to 1.3x warm, 0.6x to 1.0x cold | Identifiers are never cached (threat T1), so both sides read the same source on every call and the hash is the same. macOS now uses `gethostuuid`, as machine-uid does (0.2x to 0.5x before, D-136); what is left is the keyed hash and the wipe of the identifier buffer. |
-| `os::name()` cold against os_info | Windows | 0.8x | **Open.** Both make the same calls (`RtlGetVersion`, one registry key); sys-lib also reads `UBR` and `EditionID` and fills every OS fact into one cache. A faster registry path made no difference on the runners (D-132). |
+| `os::name()` cold against os_info | Windows | 0.8x | Both make the same calls (`RtlGetVersion`, one registry key), and opening the key is more than half of the time. sys-lib then reads `UBR` and `EditionID` too, so the first call fills every OS fact. Reading the name alone puts `os::name()` ahead by about a tenth, but a program that also asks for the version or the edition opens the key twice and pays about 25% more, so the one read stays (D-143). |
 | `os::name()` cold against sysinfo | everywhere | 0.05x to 0.6x | Not the plan's comparator: sysinfo's `System::name` reads only the distribution name, while the first `os::name()` fills every OS fact. Against os_info, the comparator in the plan, it is 4.8x to 282x ahead outside Windows. |
 | `cpu::logical()`, `cpu::physical()` cold | Windows | 0.4x to 0.7x (a few µs) | Not equal correctness: num_cpus reads only the calling thread's processor group, so it undercounts past 64 logical processors; sys-lib asks every group. Once per process. |
-| `cpu::logical()`, `cpu::physical()` cold | macOS | 0.1x to 0.5x (a few µs) | **Open.** One `host_info` call now gives both counts (D-138); the difference left is first-call cost outside the call, and num_cpus counts online CPUs. |
+| `cpu::logical()`, `cpu::physical()` cold | macOS | 0.3x to 0.5x (3 to 12 µs) | Both sides make one system call for the logical count, by number since 0.9.5, which halved ours or better (D-142); what is left is the first run of sys-lib's own code. `cpu::physical()` makes the same named call as num_cpus and also reads the logical count, which the answer may never exceed. Once per process. |
 | `cpu::physical()` cold | Linux Arm64 | 1.0x (1.3x in another run) | Not equal correctness: Arm's `/proc/cpuinfo` has no core count, so num_cpus reads it and gives the logical count; sys-lib reads the topology, one list per core. Every other Linux count is 1.6x to 4.0x ahead. |
 | `mem::snapshot()` cold | Linux, Docker | 0.7x to 0.8x | The first call finds the process's cgroup and caches the paths, which makes every later call cheaper (1.4x to 1.8x ahead warm, with the container limit). |
 

@@ -138,7 +138,7 @@ Every public function is safe to call from any thread at any time. All public ty
 
 ### Platforms
 
-Linux, macOS, and Windows are first class (x86_64 and aarch64). Android and iOS are build-checked and best effort: the Linux or Apple code path where it applies unchanged, `Error::Unsupported` elsewhere, as listed per item. Other targets compile and return `Error::Unsupported` from every reading.
+Linux, macOS, and Windows are first class (x86_64 and aarch64). Android and iOS are build-checked and best effort: the Linux or Apple code path where it applies unchanged, `Error::Unsupported` elsewhere, as listed per item and in [`PLATFORM-NOTES.md`](./PLATFORM-NOTES.md). Other targets compile and return `Error::Unsupported` from every reading.
 
 Unless an item says otherwise, a function returning `Result` can fail with `Unsupported`, `PermissionDenied`, `NotFound`, `Malformed`, `TooLarge`, or `Os`; see [Errors by variant](#errors-by-variant).
 

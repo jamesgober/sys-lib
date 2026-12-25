@@ -41,6 +41,22 @@ jobs:
       - name: Database start-up
         shell: bash
         run: target/release/examples/database "$RUNNER_TEMP/db"
+      # A partition with no filesystem refuses the volume calls the way a
+      # locked or empty drive does.
+      - name: A volume that does not answer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          @"
+          create vdisk file="$env:RUNNER_TEMP\silent.vhdx" maximum=64 type=expandable
+          attach vdisk
+          create partition primary
+          assign letter=S
+          "@ | Set-Content -Encoding ascii silent.txt
+          diskpart /s silent.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:SYS_LIB_SILENT_VOLUME = 'S:\'
+          cargo test --lib test_disk_windows
 
   docker:
     name: Docker, 1 GiB and 2 CPUs

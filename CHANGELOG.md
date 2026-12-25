@@ -13,6 +13,24 @@
 
 ---
 
+## [0.9.5] - 2026-12-25
+
+Fifth beta. No public API changes.
+
+### Changed
+
+- macOS: the first `cpu::logical()` makes one system call instead of three. On
+  the CI runners it went from 14 to 27 µs to about 8 µs (Intel), and from 6 to
+  17 µs to about 5 µs (Apple M1).
+
+### Fixed
+
+- `docs/PLATFORM-NOTES.md` did not list every reading that is `Unsupported` on
+  iOS, FreeBSD, and Windows, and `docs/ARCHITECTURE.md` left out the FreeBSD
+  backend and several modules.
+
+---
+
 ## [0.9.4] - 2026-12-23
 
 Fourth beta. No public API changes.

@@ -21,8 +21,17 @@ src/
   host.rs           name, uptime, time zone, locale, model, firmware, clock, sessions
   process/          this process, how it was started, the guard (feature `guard`)
   virt.rs           hypervisor, container, WSL, Kubernetes, cloud
+  sensors.rs        temperatures
+  gpu.rs            graphics adapters
   power.rs          batteries and mains power
+  readiness.rs      the server readiness report
+  bench.rs          the benchmark environment report
+  security.rs       the security posture report
   device/           device id, fingerprint, stability report (feature `device-id`)
+  probe.rs          readings from a host mounted elsewhere (Linux)
+  origin.rs         where a sampler reads from: this machine or a `Probe`
+  fmt.rs            formatting without allocation, key-value and JSON escaping
+  fuzz.rs           entry points for the fuzz targets, compiled only for them
   parse/            parsers over &[u8]: safe, bounded, fuzzed, run under Miri
   linux/            the Linux backend's file-tree logic, read through `Root`
   sys/
@@ -30,15 +39,17 @@ src/
     linux/          the libc calls no file answers
     apple/          sysctl, Mach, libproc, CoreFoundation, IOKit
     windows/        kernel32, advapi32, iphlpapi, and the rest, by raw-dylib
+    freebsd/        sysctl, getfsstat, getifaddrs, kenv (64-bit)
     x86.rs          CPUID, shared by the x86 backends
     pending.rs      live readings, answered `Unsupported`, for targets with no backend
     detection.rs    detection and identity, answered "unknown", for the same targets
+    environment.rs  the reports, temperatures, and GPUs, for the same targets
     unsupported.rs  everything else on those targets
 ```
 
 ## The platform boundary
 
-A public function never branches on `target_os`. It calls `crate::sys::<function>()`, each platform provides that function, and the public layer does the arithmetic every OS shares: samplers, rates, percentages, limits, invariants. Linux, macOS, and Windows define every item themselves, so a missing item is a build error. Only `unsupported.rs` imports the stubs.
+A public function never branches on `target_os`. It calls `crate::sys::<function>()`, each platform provides that function, and the public layer does the arithmetic every OS shares: samplers, rates, percentages, limits, invariants. Linux, macOS, Windows, and FreeBSD define every item themselves, so a missing item is a build error. Only `unsupported.rs` imports the stubs.
 
 The public layer takes raw values from a platform and enforces the type invariants, so a reading cannot report `used > total` whatever the OS said (threat T5).
 
@@ -66,7 +77,7 @@ Files are read through bounded helpers: `with` uses an 8 KiB stack buffer, `for_
 No `libc` and no `windows-sys` at run time. Each platform has a hand-written `ffi.rs` with only what is called.
 
 - Every `#[repr(C)]` struct has a `layout!` size and alignment assertion, and a `same_layout!` test comparing size, alignment, and every field offset with `libc` or `windows-sys`, which are dev-dependencies only. CI compiles those tests for every target, so a layout that differs from the headers does not build.
-- `unsafe` is allowed only inside `sys::{linux,apple,windows}` and `sys::x86`. The crate root denies it. One operation per block, each with a `// SAFETY:` comment.
+- `unsafe` is allowed only inside `sys::{linux,apple,windows,freebsd}` and `sys::x86`. The crate root denies it. One operation per block, each with a `// SAFETY:` comment.
 - Unsafe code moves bytes from the OS into a buffer. Everything that interprets those bytes is safe Rust in `parse/`.
 - Size-then-fill calls retry at most three times; lengths are checked before slicing; handles and CF references are released through RAII wrappers.
 

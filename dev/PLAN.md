@@ -927,7 +927,7 @@ Why sys-lib can be faster: static facts cached in `OnceLock` (competitors re-rea
 | Layer | What | Where | Runs |
 |---|---|---|---|
 | Unit | every function, every `Ok` and `Err` path | bottom of each file | every CI job |
-| Fixture conformance | the Linux backend against captured machine trees; Windows SMBIOS and registry parsers against captured tables; macOS sysctl parsing against captured values | `tests/fixtures/`, `tests/linux_fixtures.rs`, `tests/smbios.rs` | every CI job (pure data) |
+| Fixture conformance | the Linux backend against captured machine trees; Windows SMBIOS and registry parsers against captured tables; macOS sysctl parsing against captured values | `tests/fixtures/`, `src/linux/`, `src/parse/smbios.rs` | every CI job (pure data) |
 | Live comparison | answers compared with the OS's own tools on the runner (`nproc`, `getconf`, `free -b`, `df -B1`, `ip -j addr`, `systemd-detect-virt`; `sysctl -n`, `vm_stat`; `Get-CimInstance`, `Get-NetAdapter`, `Get-Volume`). Tests may spawn tools; the library never does. Exact for counts and names; memory within 2% plus 16 MiB | `tests/live_*.rs` | every CI job on its OS |
 | Property | invariants (5.3), `Bytes` formatting and ordering, `Percent` bounds, parsers never panic or exceed budget, round trips | `tests/prop_*.rs` | every CI job |
 | Fuzz | every parser (19.4) | `fuzz/` | nightly job 10 minutes per target; 24 hours per target before 0.8 |
@@ -937,11 +937,11 @@ Why sys-lib can be faster: static facts cached in `OnceLock` (competitors re-rea
 | Container | the suite inside Docker with `--memory=256m --cpus=1.5 --cpuset-cpus=0-1` on cgroup v2: `mem::total()` 256 MiB, `cpu::available()` 2, `is_container()` true | CI job (from 0.4) | every push |
 | Process guard | the test binary re-executes itself as a second instance; `kill -9` tests | `tests/guard.rs` | every CI job |
 | Attack | one test per threat T1 to T16 | `tests/attack_*.rs` | every CI job |
-| Soak | 1 hour weekly, 8 hours before 1.0: descriptors, handles, CF retain counts, RSS sampled every minute; any growth fails | `examples/soak.rs` | weekly, before 0.9 and 1.0 |
+| Soak | 1 hour weekly, 8 hours before 1.0: descriptors, handles, CF retain counts, RSS sampled every minute; any growth fails | `bench/src/bin/soak.rs` | weekly, before 0.9 and 1.0 |
 | Cross-target | `cargo check` for musl, i686 Windows, Android, iOS | CI | every push |
 | WSL | the full suite in WSL 2 Ubuntu plus WSL assertions | local gate | before every push |
 
-Test names: `test_<subject>_<condition>_<expected>`, for example `test_mem_total_cgroup_v2_nested_limit_returns_smallest`.
+Test names: `test_<subject>_<condition>_<expected>`, for example `test_attack_t4_hostile_environment_changes_no_answer`.
 
 ### 19.2 Fixture machines (Linux trees)
 
@@ -1110,7 +1110,7 @@ Every FR and NFR in section 4 maps to at least one named test in `tests/requirem
 | `CHANGELOG.md` | Keep a Changelog 1.1.0, in the same change as the code | every version |
 | `docs/release/vX.Y.Z.md` | release notes, past tense | every version |
 | rustdoc | every public item with a runnable example; Tier 1 first; `doc(cfg)` badges on platform-specific items | every version |
-| `examples/` | `quick_start`, `summary`, `monitor` (sampler loop), `guard`, `device_id`, `container_limits`, `soak` | grows per version |
+| `examples/` | `facts`, `summary`, `monitor` (sampler loop), `boot`, `database`, `device_id`, `reports` | grows per version |
 
 ---
 
@@ -1304,3 +1304,6 @@ Other ideas:
 | D-139 | 2026-12-22 | E-98 is tested: fixtures `gvisor` (Docker with `runsc`, 256 MiB and 1.5 CPUs) and `vm-firecracker` (a microVM booted from the Ubuntu 24.04 image, 2 vCPUs, 512 MiB, no init system), captured by `capture_sandboxes.sh` through the `sandboxes` job of the `Fixtures` workflow, which also runs `examples/summary.rs` inside both. A `model name` of `unknown` is no name; on x86 the live backend then reads CPUID's brand string | the beta recorded that no CI runner could do this; the hosted x86-64 runner has KVM (the cgroup v1 VM already used it), and gVisor's default platform needs none. The run inside gVisor showed the CPU named `unknown`. A Linux kernel prints CPUID's string as `model name`, so the fallback gives the same text |
 | D-140 | 2026-12-23 | `sensors::temperatures()` skips the NVMe drives Amazon EC2 provides (hwmon `device/model` starting `Amazon `, or PCI vendor `0x1d0f`) | Seen on GitHub runners hosted on EC2 (Xeon 6975P-C, kernel 7.0): EBS reports 0 K and instance storage 273 K, and instance storage answers a few reads at once and then holds each one for 500 ms, for `temp1_input` and `temp1_alarm` alike |
 | D-141 | 2026-12-23 | Linux: NUMA node numbers come from one listing of `/sys/devices/system/node`, not from trying 0 to 1023; a core's topology and cache files are read for its first CPU only, and a CPU is skipped only when it shares every cache already read in full | trying every number was about a thousand failed opens, most of the first `cpu::topology()` on a small machine. The listing needs no extra file (gVisor has the directory), and paths are still built from a parsed number. Cache indexes are not compared between cores: a small core without a level 2 numbers its level 3 differently |
+| D-142 | 2026-12-25 | macOS reads the logical CPU count with `sysctl(CTL_HW, HW_NCPU)`, and the physical count with `hw.physicalcpu_max` by name. Replaces D-138's `host_info` | `host_info` needs a host port, a message, and a port release: three calls. The first `cpu::logical()` took 14 to 27 µs on the Intel runner and 6 to 17 µs on the M1 runner over eight runs, and 8.3 and 5.1 µs with one numbered sysctl; `cpu::physical()` is unchanged. A test compares both counts with the named sysctls |
+| D-143 | 2026-12-25 | Windows `os::name()` keeps reading every OS fact on its first call | opening the registry key is more than half of the call. Reading the name alone was 9% faster than os_info instead of about 15% slower, but a program that asks for the version or edition too opened the key twice and paid 25% more. `RegQueryMultipleValuesW` for the three values was no faster than three reads |
+| D-144 | 2026-12-25 | The document audit for 1.0: every `Unsupported` in `src/` was compared with `docs/PLATFORM-NOTES.md`, and every test, file, and link named in the documents checked for existence | found the FreeBSD backend and ten modules missing from `docs/ARCHITECTURE.md`, and nine iOS, two FreeBSD, and one Windows `Unsupported` answers not listed |

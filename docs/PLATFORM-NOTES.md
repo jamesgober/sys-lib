@@ -66,6 +66,7 @@ Everything below is checked by compiling and on CI runners, which are virtual ma
 | `host::clock_sync()` | `Ok(None)` | no unprivileged call tells: a healthy machine can report adjustment disabled with W32Time stopped |
 | `cpu::load()`, pressure, `mem::events()` | `Ok(None)` | no such measure |
 | per-core CPU usage past 64 CPUs or with several processor groups | `Unsupported` | the per-group call is not verified; the total stays correct |
+| `disk::io()` and the other disk counters | `Unsupported` when no drive gives them to this process | the driver answers no `IOCTL_DISK_PERFORMANCE`, or refuses it |
 | `power::batteries()` | one combined entry | per-battery calls are not verified |
 | `cpu::numa_nodes()` memory | `None` with several nodes | Windows offers free memory per node, not attached memory |
 | `host::sessions()` | `Unsupported` where wtsapi32 is missing; other users' sessions left out without the right | the DLL is loaded at run time |
@@ -94,6 +95,9 @@ Best effort, build-checked in CI, never run.
 |---|---|
 | `power::*` | `Unsupported` |
 | `host::sessions()`, `device` anchors | `Unsupported` |
+| `disk::list()`, `disk::io()` and the other disk counters | `Unsupported`: the mount table is only partly visible in the sandbox, and there is no IOKit |
+| `process::threads()`, `process::open_files()`, `process::started_at()`, `process::io()` | `Unsupported`: libproc is not public |
+| `mem::modules()`, `gpu::list()`, `sensors::temperatures()` | `Unsupported` |
 | `host::clock_sync()` | `Ok(None)` |
 | `disk::of()` | `statfs` only: no kind or label |
 
@@ -107,6 +111,8 @@ The form factor comes from `uname().machine`, or `SIMULATOR_MODEL_IDENTIFIER` on
 |---|---|---|
 | `virt::container()` in a jail | `Container::Other` | jails are reported as containers without a variant of their own yet (D-095) |
 | `process::io()`, `gpu::list()`, `mem::modules()` | `Unsupported` | FreeBSD counts block operations, not bytes; `/dev/pci` and the SMBIOS table are root-only |
+| `process::open_files()` before FreeBSD 13 | `Unsupported` | `kern.proc.nfds` arrived in 13 |
+| `disk::io()` and the other disk counters | `Unsupported` on a kernel with another devstat version | the records would have another layout |
 | `cpu::topology()` | flat | `kern.sched.topology_spec` is XML and not parsed |
 | `cpu::quota()`, pressure, `mem::events()`, huge pages | `Ok(None)` | no such measure |
 | `mem::Memory::cached` | `None` | no page-cache figure; the ZFS ARC counts as wired |

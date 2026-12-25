@@ -356,6 +356,9 @@ layout!(RtMsghdr, size = 92, align = 4);
 // `vm.swapusage` by number (sys/sysctl.h): a fixed name, so no lookup by text.
 pub(crate) const CTL_VM: c_int = 2;
 pub(crate) const VM_SWAPUSAGE: c_int = 5;
+// `hw.ncpu` by number (sys/sysctl.h).
+pub(crate) const CTL_HW: c_int = 6;
+pub(crate) const HW_NCPU: c_int = 3;
 
 // Routing sysctl (sys/sysctl.h, net/route.h).
 pub(crate) const CTL_NET: c_int = 4;
@@ -535,36 +538,6 @@ layout!(VmStatistics64, size = 152, align = 8);
 pub(crate) const VM_STATISTICS64_COUNT: u32 =
     (core::mem::size_of::<VmStatistics64>() / core::mem::size_of::<u32>()) as u32;
 
-/// `host_basic_info` (mach/host_info.h), packed to 4 bytes as the header
-/// declares it. The kernel's `hw.logicalcpu_max` and `hw.physicalcpu_max`
-/// sysctls answer from this same call. `libc` does not declare it, so the
-/// layout is checked here against the header's offsets.
-#[derive(Clone, Copy, Default)]
-#[repr(C, packed(4))]
-pub(crate) struct HostBasicInfo {
-    pub(crate) max_cpus: c_int,
-    pub(crate) avail_cpus: c_int,
-    pub(crate) memory_size: u32,
-    pub(crate) cpu_type: c_int,
-    pub(crate) cpu_subtype: c_int,
-    pub(crate) cpu_threadtype: c_int,
-    pub(crate) physical_cpu: c_int,
-    pub(crate) physical_cpu_max: c_int,
-    pub(crate) logical_cpu: c_int,
-    pub(crate) logical_cpu_max: c_int,
-    pub(crate) max_mem: u64,
-}
-layout!(HostBasicInfo, size = 48, align = 4);
-const _: () = {
-    assert!(core::mem::offset_of!(HostBasicInfo, physical_cpu_max) == 28);
-    assert!(core::mem::offset_of!(HostBasicInfo, logical_cpu_max) == 36);
-    assert!(core::mem::offset_of!(HostBasicInfo, max_mem) == 40);
-};
-
-/// `HOST_BASIC_INFO_COUNT` for [`HostBasicInfo`], in `integer_t` units.
-pub(crate) const HOST_BASIC_INFO_COUNT: u32 =
-    (core::mem::size_of::<HostBasicInfo>() / core::mem::size_of::<c_int>()) as u32;
-
 /// `processor_cpu_load_info` (mach/processor_info.h): ticks per CPU state.
 /// `host_processor_info` returns an array of these, read as a flat array of
 /// `CPU_STATE_MAX` integers per processor; the struct pins that layout.
@@ -585,7 +558,6 @@ pub(crate) const CPU_STATE_NICE: usize = 3;
 pub(crate) const CPU_STATE_MAX: usize = 4;
 
 // Flavors (mach/host_info.h, mach/processor_info.h, mach/task_info.h).
-pub(crate) const HOST_BASIC_INFO: c_int = 1;
 pub(crate) const HOST_VM_INFO64: c_int = 4;
 pub(crate) const PROCESSOR_CPU_LOAD_INFO: c_int = 2;
 pub(crate) const PROCESSOR_SET_LOAD_INFO: c_int = 4;
@@ -804,12 +776,6 @@ unsafe extern "C" {
     pub(crate) safe static mach_task_self_: MachPort;
     pub(crate) safe fn mach_host_self() -> MachPort;
     pub(crate) fn mach_port_deallocate(task: MachPort, name: MachPort) -> KernReturn;
-    pub(crate) fn host_info(
-        host: MachPort,
-        flavor: c_int,
-        info: *mut c_int,
-        count: *mut u32,
-    ) -> KernReturn;
     pub(crate) fn host_statistics64(
         host: MachPort,
         flavor: c_int,
@@ -1160,6 +1126,8 @@ mod tests {
         assert!(CTL_NET == libc::CTL_NET);
         assert!(CTL_VM == libc::CTL_VM);
         assert!(VM_SWAPUSAGE == libc::VM_SWAPUSAGE);
+        assert!(CTL_HW == libc::CTL_HW);
+        assert!(HW_NCPU == libc::HW_NCPU);
         assert!(PF_ROUTE == libc::PF_ROUTE);
         assert!(NET_RT_IFLIST2 == libc::NET_RT_IFLIST2);
         assert!(HOST_VM_INFO64 == libc::HOST_VM_INFO64);
