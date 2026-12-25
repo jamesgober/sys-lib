@@ -11,6 +11,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Tests: the check that no reading leaves a thread behind no longer fails on
+  Windows when the system's own thread pool adds a thread for a moment. It
+  waits for the pool to retire it; a real leak still fails.
+
 ---
 
 ## [0.9.5] - 2026-12-25

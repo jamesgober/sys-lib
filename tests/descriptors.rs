@@ -7,7 +7,7 @@
 //!
 //! One test in this file, so no other test opens files while it counts.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sys_lib as sys;
 
@@ -93,25 +93,54 @@ fn every_reading() {
     let _ = (cpu.sample(), disk.sample(), net.sample());
 }
 
+/// This process's open descriptors or handles, and its threads.
+fn counts() -> (usize, usize) {
+    (
+        sys::process::open_files().unwrap(),
+        sys::process::threads().unwrap(),
+    )
+}
+
+fn within(now: (usize, usize), limit: (usize, usize)) -> bool {
+    now.0 <= limit.0 && now.1 <= limit.1
+}
+
 #[test]
 fn test_attack_t12_no_reading_holds_a_descriptor() {
     // The first pass opens what std and the OS open once for a process (the
     // loader's libraries, std's random seed): those stay, and are not
     // sys-lib's. The second pass must open nothing that outlives it.
     every_reading();
-    let before = sys::process::open_files().unwrap();
-    let threads_before = sys::process::threads().unwrap();
+    let before = counts();
     every_reading();
     every_reading();
-    let after = sys::process::open_files().unwrap();
-    let threads_after = sys::process::threads().unwrap();
+    let mut after = counts();
+    // Windows runs some system calls on a thread pool of its own, inside this
+    // process. It can add a thread or two on a timer, and retires them after
+    // 30 to 60 idle seconds. A leak does not go away, and grows with every
+    // pass: eight more passes put it well above what the pool can hide.
+    if cfg!(windows) && !within(after, before) {
+        for _ in 0..8 {
+            every_reading();
+        }
+        let start = Instant::now();
+        after = counts();
+        while !within(after, before) && start.elapsed() < Duration::from_secs(120) {
+            std::thread::sleep(Duration::from_secs(1));
+            after = counts();
+        }
+    }
     assert!(
-        after <= before,
-        "descriptors or handles grew from {before} to {after}"
+        after.0 <= before.0,
+        "descriptors or handles grew from {} to {}",
+        before.0,
+        after.0
     );
     // NFR-5: no reading leaves a thread running behind it.
     assert!(
-        threads_after <= threads_before,
-        "threads grew from {threads_before} to {threads_after}"
+        after.1 <= before.1,
+        "threads grew from {} to {}",
+        before.1,
+        after.1
     );
 }
