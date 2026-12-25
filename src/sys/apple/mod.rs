@@ -26,10 +26,7 @@ mod topology;
 use std::{
     ffi::{CStr, c_char, c_int, c_uint, c_void},
     mem::MaybeUninit,
-    sync::{
-        OnceLock,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 #[cfg(feature = "guard")]
@@ -118,6 +115,8 @@ unsafe trait Plain: Default {}
 unsafe impl Plain for ffi::Timeval {}
 // SAFETY: `xsw_usage` is five integers.
 unsafe impl Plain for ffi::XswUsage {}
+// SAFETY: an integer.
+unsafe impl Plain for c_int {}
 
 /// A sysctl that answers with exactly one `T`.
 fn sysctl_value<T: Plain>(name: &CStr) -> core::result::Result<T, SysctlError> {
@@ -391,40 +390,14 @@ fn cpu_count(name: &CStr) -> Option<usize> {
         .filter(|&n| n > 0)
 }
 
-/// `host_info(HOST_BASIC_INFO)`, read once: the call the kernel's
-/// `hw.logicalcpu_max` and `hw.physicalcpu_max` sysctls answer from, so one
-/// call gives both, without the kernel looking two names up.
-fn host_basic_info() -> Option<ffi::HostBasicInfo> {
-    static INFO: OnceLock<Option<ffi::HostBasicInfo>> = OnceLock::new();
-    *INFO.get_or_init(|| {
-        let host = SendRight::host("CPU counts").ok()?;
-        let mut info = ffi::HostBasicInfo::default();
-        let mut count = ffi::HOST_BASIC_INFO_COUNT;
-        // SAFETY: `info` is `count` `integer_t` units of writable memory; the
-        // kernel writes at most that many and updates `count`.
-        let kr = unsafe {
-            ffi::host_info(
-                host.0,
-                ffi::HOST_BASIC_INFO,
-                (&raw mut info).cast::<c_int>(),
-                &raw mut count,
-            )
-        };
-        (kr == ffi::KERN_SUCCESS && count == ffi::HOST_BASIC_INFO_COUNT).then_some(info)
-    })
-}
-
-/// A count from the basic host information, when it is positive.
-fn basic_count(field: fn(&ffi::HostBasicInfo) -> c_int) -> Option<usize> {
-    host_basic_info()
-        .and_then(|info| usize::try_from(field(&info)).ok())
-        .filter(|&n| n > 0)
-}
-
+/// `hw.ncpu` by number: one call, no name to look up. The kernel answers it
+/// with the most CPUs it can bring up, the value of `hw.logicalcpu_max`.
 pub(crate) fn cpu_logical() -> Option<usize> {
-    basic_count(|info| info.logical_cpu_max)
+    sysctl_mib_value::<c_int, 2>([ffi::CTL_HW, ffi::HW_NCPU])
+        .ok()
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|&n| n > 0)
         .or_else(|| cpu_count(c"hw.logicalcpu_max"))
-        .or_else(|| cpu_count(c"hw.ncpu"))
 }
 
 pub(crate) fn cpu_counts() -> (Option<usize>, Option<usize>) {
@@ -433,7 +406,7 @@ pub(crate) fn cpu_counts() -> (Option<usize>, Option<usize>) {
 
 /// The physical cores alone, for the first `cpu::physical()`.
 pub(crate) fn cpu_cores() -> Option<usize> {
-    basic_count(|info| info.physical_cpu_max).or_else(|| cpu_count(c"hw.physicalcpu_max"))
+    cpu_count(c"hw.physicalcpu_max")
 }
 
 /// `hw.packages`. An arm64 kernel sets it to 1 at boot, whatever the chip
@@ -696,11 +669,15 @@ mod tests {
         assert_eq!(user_name(0).unwrap(), "root");
     }
 
-    /// The basic host information gives what the sysctls give, and an arm64
-    /// kernel's `hw.packages` is the 1 assumed.
+    /// The count read by number is the one the named sysctl gives, and an
+    /// arm64 kernel's `hw.packages` is the 1 assumed.
     #[test]
     fn test_sys_apple_cpu_counts_match_the_sysctls() {
-        assert!(host_basic_info().is_some());
+        let by_number = sysctl_mib_value::<c_int, 2>([ffi::CTL_HW, ffi::HW_NCPU]);
+        assert_eq!(
+            by_number.ok().and_then(|n| usize::try_from(n).ok()),
+            cpu_count(c"hw.logicalcpu_max")
+        );
         assert_eq!(cpu_logical(), cpu_count(c"hw.logicalcpu_max"));
         let (physical, packages) = cpu_counts();
         assert_eq!(physical, cpu_count(c"hw.physicalcpu_max"));
