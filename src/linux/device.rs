@@ -58,7 +58,7 @@ pub(crate) fn anchor(root: &Root, anchor: Anchor, out: &mut [u8; ANCHOR_BUF]) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::linux::hostile::Tree;
+    use crate::{Error, device::Basis, linux::hostile::Tree};
 
     fn read_it(root: &Root, a: Anchor) -> Reading {
         anchor(root, a, &mut [0; ANCHOR_BUF])
@@ -136,12 +136,26 @@ mod tests {
             b"6.6.87.2-microsoft-standard-WSL2\n",
         );
         t.put("/proc/sys/kernel/hostname", b"WINDOWS-PC\n");
-        assert_eq!(read_it(&t.root(), Anchor::InstallId), Reading::Absent);
+        let root = t.root();
+        assert_eq!(read_it(&root, Anchor::InstallId), Reading::Absent);
+        let id = crate::device::builder("com.example.app")
+            .id_from(&|a, raw: &mut Raw| anchor(&root, a, &mut raw.0));
+        assert!(
+            matches!(
+                id,
+                Err(Error::NoIdentifierSource {
+                    basis: Basis::Install
+                })
+            ),
+            "{id:?}"
+        );
     }
 
     /// E-73: the DMI identifier files are readable by root only. A refusal
     /// is `PermissionDenied`, so the report can say why `Basis::Hardware`
-    /// has no source; a missing file is `Absent`.
+    /// has no source; a missing file is `Absent`. With every file refused,
+    /// `Basis::Hardware` answers `NoIdentifierSource`, never another basis's
+    /// id unless `fallback` asks for it.
     #[test]
     fn test_device_dmi_without_root_is_permission_denied() {
         assert_eq!(
@@ -149,6 +163,31 @@ mod tests {
             Reading::PermissionDenied
         );
         assert_eq!(failed(ErrorKind::NotFound), Reading::Absent);
+        let without_root = |a, raw: &mut Raw| match a {
+            Anchor::InstallId => {
+                raw.0[..16].fill(0x42);
+                Reading::Value(16)
+            }
+            _ => Reading::PermissionDenied,
+        };
+        let hardware = || crate::device::builder("com.example.app").basis(Basis::Hardware);
+        let refused = hardware().id_from(&without_root);
+        assert!(
+            matches!(
+                refused,
+                Err(Error::NoIdentifierSource {
+                    basis: Basis::Hardware
+                })
+            ),
+            "{refused:?}"
+        );
+        // Apple's install basis rests on the platform UUID, refused here too.
+        assert_eq!(
+            hardware().fallback(true).id_from(&without_root).ok(),
+            crate::device::builder("com.example.app")
+                .id_from(&without_root)
+                .ok()
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

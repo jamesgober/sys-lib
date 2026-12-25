@@ -927,7 +927,7 @@ Why sys-lib can be faster: static facts cached in `OnceLock` (competitors re-rea
 | Layer | What | Where | Runs |
 |---|---|---|---|
 | Unit | every function, every `Ok` and `Err` path | bottom of each file | every CI job |
-| Fixture conformance | the Linux backend against captured machine trees; Windows SMBIOS and registry parsers against captured tables; macOS sysctl parsing against captured values | `tests/fixtures/`, `tests/linux_fixtures.rs`, `tests/smbios.rs` | every CI job (pure data) |
+| Fixture conformance | the Linux backend against captured machine trees; Windows SMBIOS and registry parsers against captured tables; macOS sysctl parsing against captured values | `tests/fixtures/`, `src/linux/`, `src/parse/smbios.rs` | every CI job (pure data) |
 | Live comparison | answers compared with the OS's own tools on the runner (`nproc`, `getconf`, `free -b`, `df -B1`, `ip -j addr`, `systemd-detect-virt`; `sysctl -n`, `vm_stat`; `Get-CimInstance`, `Get-NetAdapter`, `Get-Volume`). Tests may spawn tools; the library never does. Exact for counts and names; memory within 2% plus 16 MiB | `tests/live_*.rs` | every CI job on its OS |
 | Property | invariants (5.3), `Bytes` formatting and ordering, `Percent` bounds, parsers never panic or exceed budget, round trips | `tests/prop_*.rs` | every CI job |
 | Fuzz | every parser (19.4) | `fuzz/` | nightly job 10 minutes per target; 24 hours per target before 0.8 |
@@ -937,11 +937,11 @@ Why sys-lib can be faster: static facts cached in `OnceLock` (competitors re-rea
 | Container | the suite inside Docker with `--memory=256m --cpus=1.5 --cpuset-cpus=0-1` on cgroup v2: `mem::total()` 256 MiB, `cpu::available()` 2, `is_container()` true | CI job (from 0.4) | every push |
 | Process guard | the test binary re-executes itself as a second instance; `kill -9` tests | `tests/guard.rs` | every CI job |
 | Attack | one test per threat T1 to T16 | `tests/attack_*.rs` | every CI job |
-| Soak | 1 hour weekly, 8 hours before 1.0: descriptors, handles, CF retain counts, RSS sampled every minute; any growth fails | `examples/soak.rs` | weekly, before 0.9 and 1.0 |
+| Soak | 1 hour weekly, 8 hours before 1.0: descriptors, handles, CF retain counts, RSS sampled every minute; any growth fails | `bench/src/bin/soak.rs` | weekly, before 0.9 and 1.0 |
 | Cross-target | `cargo check` for musl, i686 Windows, Android, iOS | CI | every push |
 | WSL | the full suite in WSL 2 Ubuntu plus WSL assertions | local gate | before every push |
 
-Test names: `test_<subject>_<condition>_<expected>`, for example `test_mem_total_cgroup_v2_nested_limit_returns_smallest`.
+Test names: `test_<subject>_<condition>_<expected>`, for example `test_attack_t4_hostile_environment_changes_no_answer`.
 
 ### 19.2 Fixture machines (Linux trees)
 
@@ -1110,7 +1110,7 @@ Every FR and NFR in section 4 maps to at least one named test in `tests/requirem
 | `CHANGELOG.md` | Keep a Changelog 1.1.0, in the same change as the code | every version |
 | `docs/release/vX.Y.Z.md` | release notes, past tense | every version |
 | rustdoc | every public item with a runnable example; Tier 1 first; `doc(cfg)` badges on platform-specific items | every version |
-| `examples/` | `quick_start`, `summary`, `monitor` (sampler loop), `guard`, `device_id`, `container_limits`, `soak` | grows per version |
+| `examples/` | `facts`, `summary`, `monitor` (sampler loop), `boot`, `database`, `device_id`, `reports` | grows per version |
 
 ---
 
